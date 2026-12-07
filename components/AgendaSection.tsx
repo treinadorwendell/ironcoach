@@ -2009,7 +2009,7 @@ export const AgendaSection: React.FC<AgendaSectionProps> = ({
                     required
                     value={eventDate}
                     onChange={(e) => setEventDate(e.target.value)}
-                    className="block w-full min-w-0 max-w-full h-10 sm:h-11 px-3.5 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs sm:text-sm text-white focus:outline-none focus:border-slate-700 font-mono appearance-none box-border"
+                    className="block w-full min-w-0 max-w-full h-10 sm:h-11 px-3.5 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs sm:text-sm text-white focus:outline-none focus:border-slate-700 font-mono appearance-none box-border [&::-webkit-calendar-picker-indicator]:[filter:brightness(0)_invert(1)] [&::-webkit-calendar-picker-indicator]:opacity-100 [&::-webkit-calendar-picker-indicator]:cursor-pointer"
                   />
                 </div>
                 <div className="min-w-0">
@@ -2021,7 +2021,7 @@ export const AgendaSection: React.FC<AgendaSectionProps> = ({
                     required
                     value={startTime}
                     onChange={(e) => setStartTime(e.target.value)}
-                    className="block w-full min-w-0 max-w-full h-10 sm:h-11 px-3.5 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs sm:text-sm text-white focus:outline-none focus:border-slate-700 font-mono appearance-none box-border"
+                    className="block w-full min-w-0 max-w-full h-10 sm:h-11 px-3.5 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs sm:text-sm text-white focus:outline-none focus:border-slate-700 font-mono appearance-none box-border [&::-webkit-calendar-picker-indicator]:[filter:brightness(0)_invert(1)] [&::-webkit-calendar-picker-indicator]:opacity-100 [&::-webkit-calendar-picker-indicator]:cursor-pointer"
                   />
                 </div>
                 <div className="min-w-0">
@@ -2033,7 +2033,7 @@ export const AgendaSection: React.FC<AgendaSectionProps> = ({
                     required
                     value={endTime}
                     onChange={(e) => setEndTime(e.target.value)}
-                    className="block w-full min-w-0 max-w-full h-10 sm:h-11 px-3.5 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs sm:text-sm text-white focus:outline-none focus:border-slate-700 font-mono appearance-none box-border"
+                    className="block w-full min-w-0 max-w-full h-10 sm:h-11 px-3.5 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs sm:text-sm text-white focus:outline-none focus:border-slate-700 font-mono appearance-none box-border [&::-webkit-calendar-picker-indicator]:[filter:brightness(0)_invert(1)] [&::-webkit-calendar-picker-indicator]:opacity-100 [&::-webkit-calendar-picker-indicator]:cursor-pointer"
                   />
                 </div>
               </div>
