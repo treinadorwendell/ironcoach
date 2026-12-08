@@ -1026,14 +1026,14 @@ export const storage = {
       if (customRaw) {
         const parsed: DatabaseExercise[] = JSON.parse(customRaw);
         storedList = parsed.filter(
-          (ex) => ex && (ex.isCustom || ex.isModified || ex.videoUrl || ex.gifUrl)
+          (ex) => ex && (ex.isCustom || ex.isModified)
         );
       } else {
         const legacyRaw = localStorage.getItem(STORAGE_KEYS.LEGACY_EXERCISE_DATABASE);
         if (legacyRaw) {
           const legacyParsed: DatabaseExercise[] = JSON.parse(legacyRaw);
           storedList = legacyParsed.filter(
-            (ex) => ex && (ex.isCustom || ex.isModified || ex.videoUrl || ex.gifUrl)
+            (ex) => ex && (ex.isCustom || ex.isModified)
           );
           localStorage.setItem(STORAGE_KEYS.EXERCISE_DATABASE, JSON.stringify(storedList));
         }
@@ -1047,15 +1047,28 @@ export const storage = {
       });
 
       const baseCatalogIds = new Set(INITIAL_EXERCISE_DATABASE.map((ex) => ex.id));
+      const baseCatalogNames = new Set(
+        INITIAL_EXERCISE_DATABASE.map((ex) => ex.name.trim().toLowerCase())
+      );
       const pureCustom = storedList.filter(
-        (ex) => !deletedIds.has(ex.id) && !baseCatalogIds.has(ex.id)
+        (ex) =>
+          !deletedIds.has(ex.id) &&
+          !baseCatalogIds.has(ex.id) &&
+          !baseCatalogNames.has(ex.name.trim().toLowerCase())
       );
 
       const mergedCatalog = INITIAL_EXERCISE_DATABASE.filter(
         (ex) => !deletedIds.has(ex.id)
       ).map((ex) => {
         const override = storedById.get(ex.id);
-        return override ? { ...ex, ...override, isModified: true } : ex;
+        if (!override) return ex;
+        return {
+          ...ex,
+          ...override,
+          videoUrl: override.videoUrl || ex.videoUrl,
+          mediaType: override.mediaType || ex.mediaType,
+          isModified: true,
+        };
       });
 
       return [...pureCustom, ...mergedCatalog];
@@ -1068,7 +1081,7 @@ export const storage = {
     if (typeof window === 'undefined') return;
     try {
       const toPersist = exercises.filter(
-        (ex) => ex && (ex.isCustom || ex.isModified || ex.videoUrl || ex.gifUrl)
+        (ex) => ex && (ex.isCustom || ex.isModified)
       );
       localStorage.setItem(
         STORAGE_KEYS.EXERCISE_DATABASE,

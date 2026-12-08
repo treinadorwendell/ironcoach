@@ -3967,7 +3967,7 @@ export const CreateWorkoutSection: React.FC<CreateWorkoutSectionProps> = ({
                   className="w-full sm:w-auto h-11 sm:h-12 px-6 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs sm:text-sm   flex items-center justify-center gap-2 active:scale-95 transition whitespace-nowrap shrink-0"
                 >
                   <Plus className="w-4 h-4 sm:w-4.5 sm:h-4.5 shrink-0" />
-                  <span>Adicionar Exercício (Abaixo do Último)</span>
+                  <span>Adicionar Exercício</span>
                 </button>
 
                 <button
