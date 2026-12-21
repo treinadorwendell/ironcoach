@@ -13,6 +13,7 @@ import {
   Dumbbell,
 } from 'lucide-react';
 import { getExerciseImageUrl } from '@/lib/exerciseDatabase';
+import { isSafeHttpUrl, isSafeMediaUrl } from '@/lib/utils';
 
 interface ExerciseMediaPlayerProps {
   images?: string[];
@@ -44,8 +45,10 @@ export const ExerciseMediaPlayer: React.FC<ExerciseMediaPlayerProps> = ({
   compact = false,
 }) => {
   const validImages = (images || []).filter(Boolean);
-  const cleanVideoUrl = (videoUrl || '').trim();
-  const cleanGifUrl = (gifUrl || '').trim();
+  const rawVideoUrl = (videoUrl || '').trim();
+  const rawGifUrl = (gifUrl || '').trim();
+  const cleanVideoUrl = isSafeMediaUrl(rawVideoUrl) ? rawVideoUrl : '';
+  const cleanGifUrl = isSafeMediaUrl(rawGifUrl) ? rawGifUrl : '';
 
   const hasVideo = cleanVideoUrl.length > 0;
   const hasGif = cleanGifUrl.length > 0;
@@ -408,9 +411,9 @@ export const ExerciseMediaModal: React.FC<ExerciseMediaModalProps> = ({
         {/* Modal Footer */}
         <div className="px-4 py-3 sm:px-5 bg-slate-950 border-t border-slate-800 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
-            {exercise.videoUrl && !exercise.videoUrl.startsWith('data:') && (
+            {exercise.videoUrl && isSafeHttpUrl(exercise.videoUrl) && (
               <a
-                href={exercise.videoUrl}
+                href={exercise.videoUrl.trim()}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="text-xs font-bold text-cyan-400 hover:text-cyan-300 flex items-center gap-1 truncate"

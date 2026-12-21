@@ -42,6 +42,7 @@ import {
   StudentAccessAccount,
   StudentSessionContext,
   PendingSyncOperation,
+  PhysicalAssessment,
 } from '@/types';
 import { storage, isStudentAccessComplete } from './storage';
 
@@ -289,6 +290,40 @@ export async function updateTrainerDisplayName(displayName: string): Promise<voi
   }
 }
 
+export async function lookupStudentAccountByEmail(
+  email: string
+): Promise<StudentAccessAccount | null> {
+  const cleanEmail = email.trim().toLowerCase();
+  const emailKey = normalizeStudentEmailKey(cleanEmail);
+  if (!emailKey || !cleanEmail.includes('@')) return null;
+
+  try {
+    const snap = await getDoc(doc(db, 'studentAccounts', emailKey));
+    if (snap.exists()) {
+      return snap.data() as StudentAccessAccount;
+    }
+  } catch (err) {
+    console.warn('Could not query studentAccounts from Firestore:', err);
+  }
+  return null;
+}
+
+/**
+ * Verifica se o e-mail pertence a uma conta de Aluno vinculada a um treinador.
+ * Se currentUid for igual ao trainerUid, trata-se do próprio treinador testando com seu e-mail.
+ */
+export async function checkIsLinkedStudentAccount(
+  email: string,
+  currentUid?: string
+): Promise<StudentAccessAccount | null> {
+  const account = await lookupStudentAccountByEmail(email);
+  if (!account) return null;
+  if (currentUid && account.trainerUid === currentUid) {
+    return null;
+  }
+  return account;
+}
+
 export async function loginExclusiveStudent(
   email: string,
   password: string
@@ -305,15 +340,7 @@ export async function loginExclusiveStudent(
   }
 
   // 1. Consultar registro do aluno no diretório na nuvem (studentAccounts) ou no armazenamento local
-  let accountRecord: StudentAccessAccount | null = null;
-  try {
-    const snap = await getDoc(doc(db, 'studentAccounts', emailKey));
-    if (snap.exists()) {
-      accountRecord = snap.data() as StudentAccessAccount;
-    }
-  } catch (err) {
-    console.warn('Could not query studentAccounts from Firestore, checking local clients:', err);
-  }
+  let accountRecord: StudentAccessAccount | null = await lookupStudentAccountByEmail(cleanEmail);
 
   // Fallback / verificação complementar na lista local de clientes
   if (!accountRecord) {
@@ -364,48 +391,6 @@ export async function loginExclusiveStudent(
     throw new Error('Senha incorreta. Utilize a senha exclusiva gerada pelo seu treinador.');
   }
 
-  // 3. Autenticar ou provisionar sessão no Firebase Auth para sincronização em tempo real
-  let authenticatedUser: User | null = null;
-  try {
-    const cred = await signInWithEmailAndPassword(auth, cleanEmail, cleanPassword);
-    authenticatedUser = cred.user;
-  } catch (signInErr: unknown) {
-    const errCode = (signInErr as { code?: string })?.code || '';
-    if (
-      errCode === 'auth/user-not-found' ||
-      errCode === 'auth/invalid-credential' ||
-      errCode === 'auth/wrong-password'
-    ) {
-      try {
-        const created = await createUserWithEmailAndPassword(auth, cleanEmail, cleanPassword);
-        try {
-          await updateProfile(created.user, { displayName: accountRecord.name });
-        } catch {
-          // ignore displayName error
-        }
-        authenticatedUser = created.user;
-      } catch (createErr: unknown) {
-        const createCode = (createErr as { code?: string })?.code || '';
-        // Se o e-mail já existe no Firebase Auth com outra senha anterior (ex: treinador gerou nova senha)
-        if (createCode === 'auth/email-already-in-use' && auth.currentUser) {
-          authenticatedUser = auth.currentUser;
-        } else if (createCode === 'auth/email-already-in-use') {
-          throw new Error(
-            'A senha foi atualizada pelo treinador, mas este e-mail já possuía uma senha anterior no Firebase Auth. Use a senha original ou peça ao treinador para usar um novo e-mail.'
-          );
-        } else {
-          throw createErr;
-        }
-      }
-    } else {
-      throw signInErr;
-    }
-  }
-
-  if (!authenticatedUser) {
-    throw new Error('Não foi possível estabelecer a sessão do aluno.');
-  }
-
   const studentSession: StudentSessionContext = {
     clientId: accountRecord.clientId,
     trainerUid: accountRecord.trainerUid,
@@ -415,9 +400,71 @@ export async function loginExclusiveStudent(
     phone: accountRecord.phone,
   };
 
+  // Salvar snapshot anterior para rollback caso a autenticação no Firebase falhe
+  const prevSession = storage.getStudentSession();
+  const prevRole = storage.getAppRole();
+  const prevScope = storage.getActiveAccountScope();
+  const prevStudentId = storage.getActiveStudentId();
+
+  // Persistir sessão e escopo isolado do aluno ANTES do sign-in para evitar condição de corrida com onAuthStateChanged
+  const studentScope = `student:${accountRecord.trainerUid}:${accountRecord.clientId}`;
+  storage.setActiveAccountScope(studentScope, { isTrainer: false });
   storage.saveStudentSession(studentSession);
   storage.saveAppRole('student');
   storage.saveActiveStudentId(accountRecord.clientId);
+
+  const rollbackStudentContext = () => {
+    storage.saveStudentSession(prevSession);
+    storage.saveAppRole(prevRole);
+    storage.setActiveAccountScope(prevScope);
+    storage.saveActiveStudentId(prevStudentId);
+  };
+
+  // 3. Autenticar ou provisionar sessão no Firebase Auth para sincronização em tempo real
+  let authenticatedUser: User | null = null;
+  try {
+    try {
+      const cred = await signInWithEmailAndPassword(auth, cleanEmail, cleanPassword);
+      authenticatedUser = cred.user;
+    } catch (signInErr: unknown) {
+      const errCode = (signInErr as { code?: string })?.code || '';
+      if (
+        errCode === 'auth/user-not-found' ||
+        errCode === 'auth/invalid-credential' ||
+        errCode === 'auth/wrong-password'
+      ) {
+        try {
+          const created = await createUserWithEmailAndPassword(auth, cleanEmail, cleanPassword);
+          try {
+            await updateProfile(created.user, { displayName: accountRecord.name });
+          } catch {
+            // ignore displayName error
+          }
+          authenticatedUser = created.user;
+        } catch (createErr: unknown) {
+          const createCode = (createErr as { code?: string })?.code || '';
+          if (createCode === 'auth/email-already-in-use') {
+            const mismatchErr = new Error(
+              'Sua senha foi alterada ou já existia uma senha anterior para este e-mail. Use o botão abaixo para enviar um link de redefinição para o seu e-mail.'
+            ) as Error & { code?: string };
+            mismatchErr.code = 'auth/student-password-mismatch';
+            throw mismatchErr;
+          }
+          throw createErr;
+        }
+      } else {
+        throw signInErr;
+      }
+    }
+  } catch (authErr) {
+    rollbackStudentContext();
+    throw authErr;
+  }
+
+  if (!authenticatedUser) {
+    rollbackStudentContext();
+    throw new Error('Não foi possível estabelecer a sessão do aluno.');
+  }
 
   return { user: authenticatedUser, studentSession };
 }
@@ -580,16 +627,21 @@ class FirestoreSyncService {
       this.processPendingQueue(userId);
     }
 
+    const getStudentClientFilterId = (): string | null =>
+      storage.getStudentSession()?.clientId || null;
+
     try {
       // 1. Clients listener (merged with offline queue)
       const clientsRef = collection(db, 'users', userId, 'clients');
       const unsubClients = onSnapshot(
         clientsRef,
         (snapshot) => {
+          const studentFilterId = getStudentClientFilterId();
           if (!snapshot.empty) {
             const list: Client[] = [];
             snapshot.forEach((docSnap) => {
               const data = docSnap.data() as Client;
+              if (studentFilterId && data.id !== studentFilterId) return;
               this.recordPayloadHash(`users/${userId}/clients/${data.id}`, data);
               list.push(data);
             });
@@ -598,9 +650,11 @@ class FirestoreSyncService {
           } else if (
             !snapshot.metadata.fromCache &&
             !this.seededUserIds.has(userId) &&
-            !isFirestoreQuotaExhausted
+            !isFirestoreQuotaExhausted &&
+            !storage.getStudentSession() &&
+            auth.currentUser?.uid === userId
           ) {
-            // First time cloud sync: seed local data to cloud once
+            // First time cloud sync (trainer only): seed local data to cloud once
             this.seededUserIds.add(userId);
             this.seedLocalToCloud(userId);
           }
@@ -618,10 +672,12 @@ class FirestoreSyncService {
       const unsubWorkouts = onSnapshot(
         workoutsRef,
         (snapshot) => {
+          const studentFilterId = getStudentClientFilterId();
           if (!snapshot.empty) {
             const list: WorkoutProgram[] = [];
             snapshot.forEach((docSnap) => {
               const data = docSnap.data() as WorkoutProgram;
+              if (studentFilterId && data.clientId !== studentFilterId) return;
               this.recordPayloadHash(`users/${userId}/workouts/${data.id}`, data);
               list.push(data);
             });
@@ -640,10 +696,12 @@ class FirestoreSyncService {
       const unsubCalendar = onSnapshot(
         calendarRef,
         (snapshot) => {
+          const studentFilterId = getStudentClientFilterId();
           if (!snapshot.empty) {
             const list: CalendarEvent[] = [];
             snapshot.forEach((docSnap) => {
               const data = docSnap.data() as CalendarEvent;
+              if (studentFilterId && data.clientId !== studentFilterId) return;
               this.recordPayloadHash(`users/${userId}/calendar/${data.id}`, data);
               list.push(data);
             });
@@ -662,9 +720,11 @@ class FirestoreSyncService {
       const unsubCompleted = onSnapshot(
         completedRef,
         (snapshot) => {
+          const studentFilterId = getStudentClientFilterId();
           const list: CompletedWorkoutRecord[] = [];
           snapshot.forEach((docSnap) => {
             const data = docSnap.data() as CompletedWorkoutRecord;
+            if (studentFilterId && data.clientId !== studentFilterId) return;
             this.recordPayloadHash(`users/${userId}/completedWorkouts/${data.id}`, data);
             list.push(data);
           });
@@ -684,9 +744,13 @@ class FirestoreSyncService {
       const unsubSession = onSnapshot(
         sessionDocRef,
         (docSnap) => {
+          const studentFilterId = getStudentClientFilterId();
           if (docSnap.exists()) {
             const data = docSnap.data();
             const session = (data?.session as ActiveWorkoutSession | null) ?? null;
+            if (studentFilterId && session && session.clientId && session.clientId !== studentFilterId) {
+              return;
+            }
             this.recordPayloadHash(`users/${userId}/settings/activeSession`, session);
             if (session && Date.now() - this.lastSessionClearedAt < 5000) {
               return;
@@ -735,10 +799,13 @@ class FirestoreSyncService {
       const unsubSnapshots = onSnapshot(
         snapshotsRef,
         (snapshot) => {
+          const studentFilterId = getStudentClientFilterId();
           if (!snapshot.empty) {
             const list: ExerciseFinishedSnapshot[] = [];
             snapshot.forEach((docSnap) => {
-              list.push(docSnap.data() as ExerciseFinishedSnapshot);
+              const data = docSnap.data() as ExerciseFinishedSnapshot;
+              if (studentFilterId && data.clientId !== studentFilterId) return;
+              list.push(data);
             });
             storage.mergeExerciseSnapshots(list);
             callbacks.onExerciseSnapshotsChange?.(list);
@@ -755,17 +822,17 @@ class FirestoreSyncService {
       const unsubDietPlans = onSnapshot(
         dietPlansRef,
         (snapshot) => {
-          if (!snapshot.empty) {
-            const plans: ClientDietPlan[] = [];
-            snapshot.forEach((docSnap) => {
-              const data = docSnap.data() as ClientDietPlan;
-              this.recordPayloadHash(`users/${userId}/dietPlans/${data.id}`, data);
-              plans.push(data);
-            });
-            storage.saveDietPlans(plans);
-            if (typeof window !== 'undefined') {
-              window.dispatchEvent(new Event('ironcoach:data-synced'));
-            }
+          const studentFilterId = getStudentClientFilterId();
+          const plans: ClientDietPlan[] = [];
+          snapshot.forEach((docSnap) => {
+            const data = docSnap.data() as ClientDietPlan;
+            if (studentFilterId && data.clientId !== studentFilterId) return;
+            this.recordPayloadHash(`users/${userId}/dietPlans/${data.id}`, data);
+            plans.push(data);
+          });
+          storage.mergeDietPlans(plans);
+          if (typeof window !== 'undefined') {
+            window.dispatchEvent(new Event('ironcoach:data-synced'));
           }
         },
         (error) => {
@@ -773,6 +840,34 @@ class FirestoreSyncService {
         }
       );
       this.activeUnsubscribers.push(unsubDietPlans);
+
+      // 8b. Physical Assessments listener (real-time sync for trainer and student portal)
+      const physicalAssessmentsRef = collection(db, 'users', userId, 'physicalAssessments');
+      const unsubPhysicalAssessments = onSnapshot(
+        physicalAssessmentsRef,
+        (snapshot) => {
+          const studentFilterId = getStudentClientFilterId();
+          const assessments: PhysicalAssessment[] = [];
+          snapshot.forEach((docSnap) => {
+            const data = docSnap.data() as PhysicalAssessment;
+            if (studentFilterId && data.clientId !== studentFilterId) return;
+            this.recordPayloadHash(`users/${userId}/physicalAssessments/${data.id}`, data);
+            assessments.push(data);
+          });
+          storage.mergePhysicalAssessments(assessments);
+          if (typeof window !== 'undefined') {
+            window.dispatchEvent(new Event('ironcoach:data-synced'));
+          }
+        },
+        (error) => {
+          handleFirestoreError(
+            error,
+            OperationType.LIST,
+            `users/${userId}/physicalAssessments`
+          );
+        }
+      );
+      this.activeUnsubscribers.push(unsubPhysicalAssessments);
 
       // 9. Trainer Profile listener
       const profileDocRef = doc(db, 'users', userId, 'settings', 'trainerProfile');
@@ -793,7 +888,9 @@ class FirestoreSyncService {
             if (
               !docSnap.metadata.fromCache &&
               !this.syncedTrainerProfileUserIds.has(userId) &&
-              !isFirestoreQuotaExhausted
+              !isFirestoreQuotaExhausted &&
+              !storage.getStudentSession() &&
+              auth.currentUser?.uid === userId
             ) {
               this.syncedTrainerProfileUserIds.add(userId);
               this.syncTrainerProfile(localScoped);
@@ -839,13 +936,18 @@ class FirestoreSyncService {
       const localCalendar = storage.getCalendarEvents();
       const localCompleted = storage.getCompletedWorkouts();
       const localExercises = storage.getExerciseDatabase().filter((ex) => ex.isCustom);
+      const localDietPlans = storage.getDietPlans();
+      const localAssessments = storage.getPhysicalAssessments();
+      const localNutritionLibrary = storage.getNutritionLibrary();
 
       const hasAnyData =
         localClients.length > 0 ||
         localWorkouts.length > 0 ||
         localCalendar.length > 0 ||
         localCompleted.length > 0 ||
-        localExercises.length > 0;
+        localExercises.length > 0 ||
+        localDietPlans.length > 0 ||
+        localAssessments.length > 0;
 
       if (!hasAnyData) return;
 
@@ -904,6 +1006,42 @@ class FirestoreSyncService {
         const ref = doc(db, 'users', userId, 'customExercises', ex.id);
         batch.set(ref, sanitizeForFirestore({ ...ex, userId }), { merge: true });
       });
+
+      localDietPlans.forEach((plan) => {
+        const ref = doc(db, 'users', userId, 'dietPlans', plan.id);
+        batch.set(
+          ref,
+          sanitizeForFirestore({ ...plan, userId, updatedAt: new Date().toISOString() }),
+          { merge: true }
+        );
+      });
+
+      localAssessments.forEach((assessment) => {
+        const ref = doc(db, 'users', userId, 'physicalAssessments', assessment.id);
+        batch.set(
+          ref,
+          sanitizeForFirestore({ ...assessment, userId, updatedAt: new Date().toISOString() }),
+          { merge: true }
+        );
+      });
+
+      if (
+        localNutritionLibrary &&
+        (localNutritionLibrary.customFoods.length > 0 ||
+          localNutritionLibrary.recipes.length > 0 ||
+          localNutritionLibrary.mealTemplates.length > 0)
+      ) {
+        const libRef = doc(db, 'users', userId, 'settings', 'nutritionLibrary');
+        batch.set(
+          libRef,
+          sanitizeForFirestore({
+            library: localNutritionLibrary,
+            userId,
+            updatedAt: new Date().toISOString(),
+          }),
+          { merge: true }
+        );
+      }
 
       await batch.commit();
       console.log('Local data successfully seeded to Firestore cloud');
@@ -1476,6 +1614,68 @@ class FirestoreSyncService {
     const path = `users/${targetUid}/dietPlans/${planId}`;
     try {
       await deleteDoc(doc(db, 'users', targetUid, 'dietPlans', planId));
+      this.lastWrittenPayloadHashes.delete(path);
+      storage.removePendingOperation(queuedOp.id);
+    } catch (error) {
+      storage.markPendingOperationAttempt(queuedOp.id);
+      this.currentCallbacks?.onSyncStatusChange?.('offline');
+      handleFirestoreError(error, OperationType.DELETE, path);
+    }
+  }
+
+  public async syncPhysicalAssessment(assessment: PhysicalAssessment) {
+    const targetUid = this.currentUserId || auth.currentUser?.uid;
+    const path = targetUid ? `users/${targetUid}/physicalAssessments/${assessment.id}` : '';
+    if (path && !this.hasPayloadChanged(path, assessment)) {
+      return;
+    }
+
+    const queuedOp = storage.enqueuePendingOperation({
+      type: 'UPSERT_PHYSICAL_ASSESSMENT',
+      entityId: assessment.id,
+      payload: assessment,
+    });
+
+    if (!targetUid || !this.isNetworkOnline()) {
+      this.currentCallbacks?.onSyncStatusChange?.('offline');
+      return;
+    }
+
+    try {
+      await setDoc(
+        doc(db, 'users', targetUid, 'physicalAssessments', assessment.id),
+        sanitizeForFirestore({
+          ...assessment,
+          userId: targetUid,
+          updatedAt: new Date().toISOString(),
+        })
+      );
+      this.recordPayloadHash(path, assessment);
+      storage.removePendingOperation(queuedOp.id);
+    } catch (error) {
+      storage.markPendingOperationAttempt(queuedOp.id);
+      this.currentCallbacks?.onSyncStatusChange?.('offline');
+      handleFirestoreError(error, OperationType.WRITE, path);
+    }
+  }
+
+  public async removePhysicalAssessment(assessmentId: string) {
+    const queuedOp = storage.enqueuePendingOperation({
+      type: 'DELETE_PHYSICAL_ASSESSMENT',
+      entityId: assessmentId,
+      payload: { assessmentId },
+    });
+
+    const targetUid = this.currentUserId || auth.currentUser?.uid;
+    if (!targetUid || !this.isNetworkOnline()) {
+      this.currentCallbacks?.onSyncStatusChange?.('offline');
+      return;
+    }
+
+    const path = `users/${targetUid}/physicalAssessments/${assessmentId}`;
+    try {
+      await deleteDoc(doc(db, 'users', targetUid, 'physicalAssessments', assessmentId));
+      this.lastWrittenPayloadHashes.delete(path);
       storage.removePendingOperation(queuedOp.id);
     } catch (error) {
       storage.markPendingOperationAttempt(queuedOp.id);
@@ -1641,6 +1841,22 @@ class FirestoreSyncService {
         await deleteDoc(doc(db, 'users', targetUid, 'dietPlans', op.entityId));
         break;
       }
+      case 'UPSERT_PHYSICAL_ASSESSMENT': {
+        const assessment = op.payload as PhysicalAssessment;
+        await setDoc(
+          doc(db, 'users', targetUid, 'physicalAssessments', assessment.id),
+          sanitizeForFirestore({
+            ...assessment,
+            userId: targetUid,
+            updatedAt: new Date().toISOString(),
+          })
+        );
+        break;
+      }
+      case 'DELETE_PHYSICAL_ASSESSMENT': {
+        await deleteDoc(doc(db, 'users', targetUid, 'physicalAssessments', op.entityId));
+        break;
+      }
       case 'UPSERT_TRAINER_PROFILE': {
         const profile = op.payload as TrainerProfile;
         await setDoc(
@@ -1798,12 +2014,16 @@ class FirestoreSyncService {
         };
       }
 
+      const studentFilterId = studentSession?.clientId || null;
+
       // 1. Forçar busca e mesclagem do histórico completo de treinos concluídos com PSE (somente leitura; escritas pendentes já vão pela fila)
       const completedRef = collection(db, 'users', targetUid, 'completedWorkouts');
       const completedSnap = await getDocs(completedRef);
       const completedList: CompletedWorkoutRecord[] = [];
       completedSnap.forEach((docSnap) => {
-        completedList.push(docSnap.data() as CompletedWorkoutRecord);
+        const data = docSnap.data() as CompletedWorkoutRecord;
+        if (studentFilterId && data.clientId !== studentFilterId) return;
+        completedList.push(data);
       });
       const mergedCompleted = storage.mergeCompletedWorkouts(completedList);
       if (mergedCompleted.length > 0) {
@@ -1816,7 +2036,9 @@ class FirestoreSyncService {
       if (!snapshotsSnap.empty) {
         const snapList: ExerciseFinishedSnapshot[] = [];
         snapshotsSnap.forEach((docSnap) => {
-          snapList.push(docSnap.data() as ExerciseFinishedSnapshot);
+          const data = docSnap.data() as ExerciseFinishedSnapshot;
+          if (studentFilterId && data.clientId !== studentFilterId) return;
+          snapList.push(data);
         });
         storage.mergeExerciseSnapshots(snapList);
         this.currentCallbacks?.onExerciseSnapshotsChange?.(snapList);
@@ -1828,7 +2050,9 @@ class FirestoreSyncService {
       if (!clientsSnap.empty) {
         const clientsList: Client[] = [];
         clientsSnap.forEach((docSnap) => {
-          clientsList.push(docSnap.data() as Client);
+          const data = docSnap.data() as Client;
+          if (studentFilterId && data.id !== studentFilterId) return;
+          clientsList.push(data);
         });
         const mergedClients = storage.mergeClients(clientsList);
         this.currentCallbacks?.onClientsChange?.(mergedClients);
@@ -1840,7 +2064,9 @@ class FirestoreSyncService {
       if (!workoutsSnap.empty) {
         const workoutsList: WorkoutProgram[] = [];
         workoutsSnap.forEach((docSnap) => {
-          workoutsList.push(docSnap.data() as WorkoutProgram);
+          const data = docSnap.data() as WorkoutProgram;
+          if (studentFilterId && data.clientId !== studentFilterId) return;
+          workoutsList.push(data);
         });
         const mergedWorkouts = storage.mergeWorkouts(workoutsList);
         this.currentCallbacks?.onWorkoutsChange?.(mergedWorkouts);
@@ -1852,7 +2078,9 @@ class FirestoreSyncService {
       if (!calendarSnap.empty) {
         const calendarList: CalendarEvent[] = [];
         calendarSnap.forEach((docSnap) => {
-          calendarList.push(docSnap.data() as CalendarEvent);
+          const data = docSnap.data() as CalendarEvent;
+          if (studentFilterId && data.clientId !== studentFilterId) return;
+          calendarList.push(data);
         });
         const mergedCalendar = storage.mergeCalendarEvents(calendarList);
         this.currentCallbacks?.onCalendarChange?.(mergedCalendar);
@@ -1866,7 +2094,9 @@ class FirestoreSyncService {
       if (sessionSnap.exists()) {
         const data = sessionSnap.data();
         const cloudSession = (data?.session as ActiveWorkoutSession | null) ?? null;
-        if (!hasLocalStarted && !(cloudSession && Date.now() - this.lastSessionClearedAt < 5000)) {
+        const belongsToStudent =
+          !studentFilterId || !cloudSession || !cloudSession.clientId || cloudSession.clientId === studentFilterId;
+        if (belongsToStudent && !hasLocalStarted && !(cloudSession && Date.now() - this.lastSessionClearedAt < 5000)) {
           storage.saveActiveSession(cloudSession);
           this.currentCallbacks?.onActiveSessionChange?.(cloudSession);
         }
@@ -1885,6 +2115,40 @@ class FirestoreSyncService {
         });
         storage.saveExerciseDatabase(exercisesList);
         this.currentCallbacks?.onExerciseDbChange?.(storage.getExerciseDatabase());
+      }
+
+      // 8. Forçar busca e mesclagem de planos alimentares (dietPlans)
+      const dietPlansRef = collection(db, 'users', targetUid, 'dietPlans');
+      const dietPlansSnap = await getDocs(dietPlansRef);
+      const dietPlansList: ClientDietPlan[] = [];
+      dietPlansSnap.forEach((docSnap) => {
+        const data = docSnap.data() as ClientDietPlan;
+        if (studentFilterId && data.clientId !== studentFilterId) return;
+        this.recordPayloadHash(`users/${targetUid}/dietPlans/${data.id}`, data);
+        dietPlansList.push(data);
+      });
+      storage.mergeDietPlans(dietPlansList);
+
+      // 9. Forçar busca e mesclagem de avaliações físicas (physicalAssessments)
+      const assessmentsRef = collection(db, 'users', targetUid, 'physicalAssessments');
+      const assessmentsSnap = await getDocs(assessmentsRef);
+      const assessmentsList: PhysicalAssessment[] = [];
+      assessmentsSnap.forEach((docSnap) => {
+        const data = docSnap.data() as PhysicalAssessment;
+        if (studentFilterId && data.clientId !== studentFilterId) return;
+        this.recordPayloadHash(`users/${targetUid}/physicalAssessments/${data.id}`, data);
+        assessmentsList.push(data);
+      });
+      storage.mergePhysicalAssessments(assessmentsList);
+
+      // 10. Forçar busca da biblioteca nutricional (settings/nutritionLibrary)
+      const nutLibRef = doc(db, 'users', targetUid, 'settings', 'nutritionLibrary');
+      const nutLibSnap = await getDoc(nutLibRef);
+      if (nutLibSnap.exists()) {
+        const libData = nutLibSnap.data()?.library as NutritionProfessionalLibrary | undefined;
+        if (libData) {
+          storage.saveNutritionLibrary(libData);
+        }
       }
 
       this.lastSyncTimestamp = Date.now();

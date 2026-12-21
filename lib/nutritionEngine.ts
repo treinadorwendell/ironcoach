@@ -1,3 +1,4 @@
+import { parseBirthDateToAge } from './utils';
 import {
   ActivityLevelId,
   Client,
@@ -256,18 +257,9 @@ export function sumNutrientProfiles(profiles: NutrientProfile[]): NutrientProfil
 }
 
 export function calculateAgeFromBirthDate(birthDate: string): number {
-  if (!birthDate) return 28;
-  const parts = birthDate.split('/');
-  if (parts.length !== 3) return 28;
-  const [day, month, year] = parts.map(Number);
-  if (!day || !month || !year || year < 1900) return 28;
-  const today = new Date();
-  let age = today.getFullYear() - year;
-  const m = today.getMonth() + 1 - month;
-  if (m < 0 || (m === 0 && today.getDate() < day)) {
-    age--;
-  }
-  return Math.max(12, Math.min(100, age));
+  const parsed = parseBirthDateToAge(birthDate);
+  if (parsed === null) return 28;
+  return Math.max(12, Math.min(100, parsed));
 }
 
 export interface MetabolicCalculationResult {

@@ -19,6 +19,7 @@ import { storage } from '@/lib/storage';
 import { sounds } from '@/lib/sound';
 import { vibration } from '@/lib/vibration';
 import { cloudSync } from '@/lib/firebase';
+import { getLocalDateIso } from '@/lib/utils';
 import { notificationService } from '@/lib/notification';
 import { useActiveWorkoutPersistence } from '@/hooks/useActiveWorkoutPersistence';
 import { SeriesHistoryModal } from './ExerciseHistoryChart';
@@ -1226,12 +1227,12 @@ export const WorkoutExecutionSection: React.FC<WorkoutExecutionSectionProps> = (
       clientId: client.id,
       name: `Treino de Adaptação Geral - ${client.name}`,
       goal: 'Adaptação e Condicionamento',
-      startDate: new Date().toISOString().split('T')[0],
-      endDate: '2026-12-31',
+      startDate: getLocalDateIso(),
+      endDate: `${new Date().getFullYear()}-12-31`,
       splits: [quickSplit],
       weekDays: [1, 3, 5],
       exercises: quickExercises,
-      createdAt: new Date().toISOString().split('T')[0],
+      createdAt: getLocalDateIso(),
     };
 
     // Save and immediately start on execution screen

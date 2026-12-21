@@ -5,6 +5,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { Client, CompletedWorkoutRecord } from '@/types';
 import { storage } from '@/lib/storage';
 import { cloudSync } from '@/lib/firebase';
+import { parseBirthDateToAge } from '@/lib/utils';
 import {
   ArrowLeft,
   History,
@@ -37,23 +38,7 @@ import {
 import { SeriesHistoryModal } from './ExerciseHistoryChart';
 
 // Pure helper functions declared outside component render
-const calculateAge = (bDate?: string): number | null => {
-  if (!bDate || bDate.length < 10) return null;
-  const parts = bDate.split('/');
-  if (parts.length !== 3) return null;
-  const d = parseInt(parts[0], 10);
-  const m = parseInt(parts[1], 10) - 1;
-  const y = parseInt(parts[2], 10);
-  const birth = new Date(y, m, d);
-  if (isNaN(birth.getTime())) return null;
-  const today = new Date();
-  let age = today.getFullYear() - birth.getFullYear();
-  const mDiff = today.getMonth() - birth.getMonth();
-  if (mDiff < 0 || (mDiff === 0 && today.getDate() < birth.getDate())) {
-    age--;
-  }
-  return age >= 0 ? age : null;
-};
+const calculateAge = (bDate?: string): number | null => parseBirthDateToAge(bDate);
 
 const calculateIMC = (w?: number, h?: number): string | null => {
   if (!w || !h) return null;

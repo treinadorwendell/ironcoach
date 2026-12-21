@@ -13,9 +13,12 @@ import {
   TrainerProfile,
 } from '@/types';
 import { storage, isStudentAccessComplete } from '@/lib/storage';
+import { getLocalDateIso, parseBirthDateToAge } from '@/lib/utils';
 import { calculateHydrationTarget } from '@/lib/nutritionEngine';
 import { WorkoutHistoryPage } from './WorkoutHistoryPage';
 import { ClientNutritionWorkspace } from './ClientNutritionWorkspace';
+import { PhysicalAssessmentWorkspace } from './PhysicalAssessmentWorkspace';
+import { formatAssessmentDateBr } from '@/lib/physicalAssessment';
 import {
   UserPlus,
   Search,
@@ -166,7 +169,7 @@ export const ClientSection: React.FC<ClientSectionProps> = ({
 
   // Selected Student Profile Page State
   const [selectedProfileClientId, setSelectedProfileClientId] = useState<string | null>(null);
-  const [profileSubView, setProfileSubView] = useState<'menu' | 'informacoes' | 'historico' | 'nutricao'>('menu');
+  const [profileSubView, setProfileSubView] = useState<'menu' | 'informacoes' | 'historico' | 'nutricao' | 'avaliacao'>('menu');
 
   // Completed workouts history state
   const [completedWorkouts, setCompletedWorkouts] = useState<CompletedWorkoutRecord[]>(() => {
@@ -291,7 +294,7 @@ export const ClientSection: React.FC<ClientSectionProps> = ({
   };
 
   // Populate Info form whenever opening a student's Informações view
-  const openStudentProfile = (client: Client, initialView: 'menu' | 'informacoes' | 'historico' | 'nutricao' = 'menu') => {
+  const openStudentProfile = (client: Client, initialView: 'menu' | 'informacoes' | 'historico' | 'nutricao' | 'avaliacao' = 'menu') => {
     const parsed = parseContractCategoryAndSub(client.contractType);
     setSelectedProfileClientId(client.id);
     setProfileSubView(initialView);
@@ -366,23 +369,7 @@ export const ClientSection: React.FC<ClientSectionProps> = ({
     }
   };
 
-  const calculateAge = (bDate: string) => {
-    if (!bDate || bDate.length < 10) return null;
-    const parts = bDate.split('/');
-    if (parts.length !== 3) return null;
-    const d = parseInt(parts[0], 10);
-    const m = parseInt(parts[1], 10) - 1;
-    const y = parseInt(parts[2], 10);
-    const birth = new Date(y, m, d);
-    if (isNaN(birth.getTime())) return null;
-    const today = new Date();
-    let age = today.getFullYear() - birth.getFullYear();
-    const mDiff = today.getMonth() - birth.getMonth();
-    if (mDiff < 0 || (mDiff === 0 && today.getDate() < birth.getDate())) {
-      age--;
-    }
-    return age >= 0 ? age : null;
-  };
+  const calculateAge = (bDate: string) => parseBirthDateToAge(bDate);
 
   const handleSubmitModal = (e: React.FormEvent) => {
     e.preventDefault();
@@ -442,7 +429,7 @@ export const ClientSection: React.FC<ClientSectionProps> = ({
         phone: phone.trim(),
         accessPassword: accessPassword.trim(),
         notes: notes.trim(),
-        createdAt: new Date().toISOString().split('T')[0],
+        createdAt: getLocalDateIso(),
       };
       onAddClient(newClient);
     }
@@ -534,6 +521,17 @@ export const ClientSection: React.FC<ClientSectionProps> = ({
       );
     }
 
+    // Sub-visão Avaliação Física (Jackson & Pollock + Circunferências)
+    if (profileSubView === 'avaliacao') {
+      return (
+        <PhysicalAssessmentWorkspace
+          client={selectedProfileClient}
+          onBack={() => setProfileSubView('menu')}
+          onUpdateClient={onUpdateClient}
+        />
+      );
+    }
+
     // Sub-visão 1: Histórico de Treinos do Aluno
     if (profileSubView === 'historico') {
       return (
@@ -557,6 +555,8 @@ export const ClientSection: React.FC<ClientSectionProps> = ({
       clientDietPlan?.metabolicConfig?.activityLevel || 'moderado',
       clientDietPlan?.hydrationConfig
     );
+    const clientAssessments = storage.getClientPhysicalAssessments(selectedProfileClient.id);
+    const latestAssessment = clientAssessments[0] || null;
 
     // Sub-visão 2: Página "Informações" (Editar Peso, Altura, Cm, Data de nascimento DIA/MÊS/ANO e Tipo de Plano Presencial/Online)
     if (profileSubView === 'informacoes') {
@@ -1049,6 +1049,9 @@ export const ClientSection: React.FC<ClientSectionProps> = ({
                 <span className="text-[10px] text-slate-400 block uppercase font-bold">Medidas</span>
                 <span className="font-extrabold text-white">
                   {selectedProfileClient.weight} kg · {selectedProfileClient.height} cm
+                  {typeof selectedProfileClient.bodyFatPercent === 'number'
+                    ? ` · ${selectedProfileClient.bodyFatPercent}% G`
+                    : ''}
                 </span>
               </div>
               <div className="px-3 py-2 rounded-xl bg-slate-950/80 border border-slate-800">
@@ -1211,6 +1214,66 @@ export const ClientSection: React.FC<ClientSectionProps> = ({
 
             <div className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold shrink-0 self-start sm:self-center ">
               <span>Abrir Nutrição & Hidratação</span>
+              <ChevronRight className="w-4 h-4" />
+            </div>
+          </button>
+
+          {/* Card 6: AVALIAÇÃO FÍSICA (JACKSON & POLLOCK + CIRCUNFERÊNCIAS) */}
+          <button
+            type="button"
+            onClick={() => setProfileSubView('avaliacao')}
+            className="sm:col-span-2 w-full p-5 sm:p-6 rounded-3xl bg-slate-900 hover:bg-slate-800 border border-slate-800 hover:border-slate-700 text-left transition active:scale-[0.99] group cursor-pointer touch-manipulation flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+          >
+            <div className="flex items-start sm:items-center gap-4">
+              <div className="w-14 h-14 rounded-2xl bg-cyan-500/15 border border-slate-800 text-cyan-400 flex items-center justify-center shrink-0 group-hover:scale-105 transition">
+                <Ruler className="w-7 h-7" />
+              </div>
+              <div className="space-y-2">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h3 className="text-base sm:text-lg font-extrabold text-white group-hover:text-cyan-300 transition">
+                    Avaliação Física & Antropometria
+                  </h3>
+                  <span className="text-xs text-cyan-400 font-semibold">
+                    · Jackson &amp; Pollock 3 e 7 Dobras · Circunferências D/E · Assimetria
+                  </span>
+                </div>
+                <p className="text-xs text-slate-300 leading-relaxed max-w-3xl">
+                  Cálculo automático de percentual de gordura, massa magra e gorda, IMC, RCQ, medidas bilaterais com alerta de assimetria, gráficos de evolução e comparativo entre datas.
+                </p>
+
+                {/* Resumo da última avaliação física */}
+                <div className="flex items-center gap-2 flex-wrap pt-0.5 tabular-nums">
+                  {latestAssessment ? (
+                    <>
+                      <div className="px-3 py-1.5 rounded-xl bg-slate-950 border border-slate-800 text-xs font-bold text-cyan-300 font-mono">
+                        Última: {formatAssessmentDateBr(latestAssessment.date)}
+                      </div>
+                      {latestAssessment.results.bodyFatPercent !== undefined && (
+                        <div className="px-3 py-1.5 rounded-xl bg-slate-950 border border-slate-800 text-xs font-bold text-emerald-300 font-mono">
+                          %G: {latestAssessment.results.bodyFatPercent.toFixed(1)}%
+                        </div>
+                      )}
+                      {latestAssessment.results.leanMassKg !== undefined && (
+                        <div className="px-3 py-1.5 rounded-xl bg-slate-950 border border-slate-800 text-xs font-bold text-slate-200 font-mono">
+                          Massa Magra: {latestAssessment.results.leanMassKg.toFixed(1)} kg
+                        </div>
+                      )}
+                      <span className="text-[11px] text-slate-400">
+                        · {clientAssessments.length}{' '}
+                        {clientAssessments.length === 1 ? 'avaliação registrada' : 'avaliações registradas'}
+                      </span>
+                    </>
+                  ) : (
+                    <span className="text-xs text-slate-400">
+                      Nenhuma avaliação física registrada ainda. Toque para lançar a primeira medição.
+                    </span>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            <div className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-extrabold shrink-0 self-start sm:self-center">
+              <span>Abrir Avaliação Física</span>
               <ChevronRight className="w-4 h-4" />
             </div>
           </button>

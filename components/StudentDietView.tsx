@@ -20,6 +20,7 @@ import {
 } from '@/lib/nutritionEngine';
 import { storage } from '@/lib/storage';
 import { cloudSync } from '@/lib/firebase';
+import { getLocalDateIso } from '@/lib/utils';
 import {
   Utensils,
   Droplet,
@@ -103,7 +104,7 @@ export const StudentDietView: React.FC<StudentDietViewProps> = ({ client }) => {
     );
   }, [client.weight, dietPlan]);
 
-  const todayDateStr = useMemo(() => new Date().toISOString().split('T')[0], []);
+  const todayDateStr = useMemo(() => getLocalDateIso(), []);
   const currentWaterMl =
     dietPlan?.hydrationConfig?.dailyWaterLog?.[todayDateStr] || 0;
 
@@ -139,6 +140,7 @@ export const StudentDietView: React.FC<StudentDietViewProps> = ({ client }) => {
     };
     setDietPlan(updatedPlan);
     storage.saveClientDietPlan(updatedPlan);
+    cloudSync.syncDietPlan(updatedPlan);
     setToastMsg(
       deltaMl > 0
         ? `+${deltaMl}ml registrados na sua meta de hoje!`
@@ -211,6 +213,7 @@ export const StudentDietView: React.FC<StudentDietViewProps> = ({ client }) => {
 
     setDietPlan(updatedPlan);
     storage.saveClientDietPlan(updatedPlan);
+    cloudSync.syncDietPlan(updatedPlan);
     setToastMsg(`Substituição aplicada: ${sub.targetName}`);
     setTimeout(() => setToastMsg(null), 2400);
   };

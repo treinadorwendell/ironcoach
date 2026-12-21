@@ -228,10 +228,10 @@ export const RestCountdownTimer: React.FC<RestCountdownTimerProps> = ({
   return (
     <div className="fixed bottom-[calc(4.75rem+var(--sab))] sm:bottom-20 left-1/2 -translate-x-1/2 z-50 w-[94%] max-w-md animate-in slide-in-from-bottom-6 duration-200">
       <div
-        className={`p-3.5 rounded-2xl  border backdrop-blur-xl transition-colors ${
+        className={`p-3.5 rounded-2xl border backdrop-blur-xl transition-colors ${
           isFinished
-            ? 'bg-emerald-950/95 border-slate-800   timer-pulsing )]'
-            : 'bg-slate-900/95 border-slate-700 )]'
+            ? 'bg-emerald-950/95 border-emerald-500/40 timer-pulsing'
+            : 'bg-slate-900/95 border-slate-700'
         }`}
       >
         {/* Header: Exercício, Série e Ações de Notificação / Som / Fechar */}

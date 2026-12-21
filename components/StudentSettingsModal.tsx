@@ -27,6 +27,11 @@ import {
   getFirebaseAuthErrorMessage,
 } from '@/lib/firebase';
 import { User } from 'firebase/auth';
+import {
+  normalizeBirthDateToBr,
+  formatBirthDateInputMask,
+  parseBirthDateToAge,
+} from '@/lib/utils';
 
 interface StudentSettingsModalProps {
   isOpen: boolean;
@@ -67,7 +72,7 @@ export const StudentSettingsModal: React.FC<StudentSettingsModalProps> = ({
   useEffect(() => {
     if (isOpen && student) {
       setName(student.name || '');
-      setBirthDate(student.birthDate || '');
+      setBirthDate(normalizeBirthDateToBr(student.birthDate || ''));
       setEmail(student.email || '');
       setPhone(student.phone || '');
       setWeight(student.weight ? String(student.weight) : '');
@@ -98,8 +103,9 @@ export const StudentSettingsModal: React.FC<StudentSettingsModalProps> = ({
       return;
     }
 
-    if (!cleanBirthDate) {
-      setErrorMessage('Por favor, informe sua data de nascimento.');
+    const normalizedBirthDate = normalizeBirthDateToBr(cleanBirthDate);
+    if (!normalizedBirthDate || normalizedBirthDate.length < 10 || parseBirthDateToAge(normalizedBirthDate) === null) {
+      setErrorMessage('Por favor, informe uma data de nascimento válida no formato DD/MM/AAAA.');
       return;
     }
 
@@ -126,15 +132,14 @@ export const StudentSettingsModal: React.FC<StudentSettingsModalProps> = ({
 
     setIsSaving(true);
     try {
-      const previousEmail = student.email;
       const parsedWeight = parseFloat(weight);
       const parsedHeight = parseFloat(height);
 
       const updatedClient: Client = {
         ...student,
         name: cleanName,
-        birthDate: cleanBirthDate,
-        email: cleanEmail,
+        birthDate: normalizedBirthDate,
+        email: student.email,
         phone: cleanPhone,
         weight: !isNaN(parsedWeight) && parsedWeight > 0 ? parsedWeight : student.weight,
         height: !isNaN(parsedHeight) && parsedHeight > 0 ? parsedHeight : student.height,
@@ -163,7 +168,7 @@ export const StudentSettingsModal: React.FC<StudentSettingsModalProps> = ({
         }
       }
 
-      onSaveStudent(updatedClient, previousEmail);
+      onSaveStudent(updatedClient);
       setNewPassword('');
       setConfirmPassword('');
       setSuccessMessage(
@@ -267,11 +272,14 @@ export const StudentSettingsModal: React.FC<StudentSettingsModalProps> = ({
                   <span>Data de Nascimento</span>
                 </label>
                 <input
-                  type="date"
+                  type="text"
+                  inputMode="numeric"
                   required
+                  maxLength={10}
                   value={birthDate}
-                  onChange={(e) => setBirthDate(e.target.value)}
-                  className="w-full h-11 px-3.5 rounded-xl bg-slate-950 border border-slate-800 text-sm text-white focus:outline-none focus:border-slate-700   transition"
+                  onChange={(e) => setBirthDate(formatBirthDateInputMask(e.target.value))}
+                  placeholder="DD/MM/AAAA"
+                  className="w-full h-11 px-3.5 rounded-xl bg-slate-950 border border-slate-800 text-sm text-white placeholder:text-slate-500 font-mono focus:outline-none focus:border-slate-700 transition"
                 />
               </div>
 
@@ -292,18 +300,27 @@ export const StudentSettingsModal: React.FC<StudentSettingsModalProps> = ({
             </div>
 
             <div className="space-y-1.5">
-              <label className="text-xs font-bold text-slate-200 flex items-center gap-1.5">
-                <Mail className="w-3.5 h-3.5 text-cyan-400" />
-                <span>E-mail de Acesso</span>
-              </label>
+              <div className="flex items-center justify-between gap-2">
+                <label className="text-xs font-bold text-slate-200 flex items-center gap-1.5">
+                  <Mail className="w-3.5 h-3.5 text-cyan-400" />
+                  <span>E-mail de Acesso</span>
+                </label>
+                <span className="text-[10px] font-semibold text-slate-400 flex items-center gap-1">
+                  <Lock className="w-3 h-3 text-slate-500" />
+                  <span>Gerenciado pelo treinador</span>
+                </span>
+              </div>
               <input
                 type="email"
-                required
+                readOnly
+                disabled
                 value={email}
-                onChange={(e) => setEmail(e.target.value)}
                 placeholder="seuemail@exemplo.com"
-                className="w-full h-11 px-3.5 rounded-xl bg-slate-950 border border-slate-800 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-slate-700   transition"
+                className="w-full h-11 px-3.5 rounded-xl bg-slate-950/60 border border-slate-800 text-sm text-slate-400 cursor-not-allowed select-none"
               />
+              <p className="text-[11px] text-slate-400">
+                Para alterar seu e-mail de login, solicite diretamente ao seu treinador.
+              </p>
             </div>
 
             <div className="grid grid-cols-2 gap-3.5">

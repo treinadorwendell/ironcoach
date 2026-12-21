@@ -12,6 +12,7 @@ import {
   X,
 } from 'lucide-react';
 import { auth, logoutUser, cloudSync } from '@/lib/firebase';
+import { storage } from '@/lib/storage';
 import { onAuthStateChanged, User } from 'firebase/auth';
 import { AuthScreen } from './AuthScreen';
 
@@ -67,6 +68,8 @@ export const CloudSyncBadge: React.FC<CloudSyncBadgeProps> = ({ onManualSyncTrig
     setIsBusy(true);
     try {
       cloudSync.unsubscribe();
+      storage.saveStudentSession(null);
+      storage.setActiveAccountScope(null);
       await logoutUser();
       setIsOpen(false);
     } catch (err) {
@@ -246,15 +249,17 @@ export const CloudSyncBadge: React.FC<CloudSyncBadgeProps> = ({ onManualSyncTrig
                   </span>
                 </button>
 
-                <button
-                  type="button"
-                  onClick={handleForceSeed}
-                  disabled={isBusy}
-                  className="w-full h-10 flex items-center justify-center gap-2 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold transition active:scale-95 cursor-pointer"
-                >
-                  <RefreshCw className={`w-3.5 h-3.5 text-cyan-400 ${isBusy ? 'animate-spin' : ''}`} />
-                  <span>Enviar dados deste tablet para a nuvem</span>
-                </button>
+                {!storage.getStudentSession() && (
+                  <button
+                    type="button"
+                    onClick={handleForceSeed}
+                    disabled={isBusy}
+                    className="w-full h-10 flex items-center justify-center gap-2 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold transition active:scale-95 cursor-pointer"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 text-cyan-400 ${isBusy ? 'animate-spin' : ''}`} />
+                    <span>Enviar dados deste tablet para a nuvem</span>
+                  </button>
+                )}
 
                 <button
                   type="button"

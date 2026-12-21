@@ -3,6 +3,7 @@
 import React, { useState, useMemo, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { CalendarEvent, Client, CompletedWorkoutRecord } from '@/types';
+import { getLocalDateIso } from '@/lib/utils';
 import {
   FileText,
   Printer,
@@ -54,7 +55,7 @@ export const AgendaReportModal: React.FC<AgendaReportModalProps> = ({
     return {
       todayStr: `${y}-${m}-${d}`,
       firstDayOfMonth: `${y}-${m}-01`,
-      lastDayOfMonth: new Date(y, today.getMonth() + 1, 0).toISOString().split('T')[0],
+      lastDayOfMonth: getLocalDateIso(new Date(y, today.getMonth() + 1, 0)),
     };
   };
 
@@ -108,14 +109,23 @@ export const AgendaReportModal: React.FC<AgendaReportModalProps> = ({
       first.setDate(now.getDate() - dayOfWeek);
       const last = new Date(first);
       last.setDate(first.getDate() + 6);
-      setStartDate(first.toISOString().split('T')[0]);
-      setEndDate(last.toISOString().split('T')[0]);
+      setStartDate(getLocalDateIso(first));
+      setEndDate(getLocalDateIso(last));
     } else if (preset === 'mes') {
       setStartDate(`${y}-${m}-01`);
-      setEndDate(new Date(y, now.getMonth() + 1, 0).toISOString().split('T')[0]);
+      setEndDate(getLocalDateIso(new Date(y, now.getMonth() + 1, 0)));
     } else if (preset === 'tudo') {
-      setStartDate('2026-01-01');
-      setEndDate('2026-12-31');
+      const validDates = events
+        .map((e) => e.date)
+        .filter((dt) => typeof dt === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(dt))
+        .sort();
+      if (validDates.length > 0) {
+        setStartDate(validDates[0]);
+        setEndDate(validDates[validDates.length - 1]);
+      } else {
+        setStartDate(`${y}-01-01`);
+        setEndDate(`${y}-12-31`);
+      }
     }
   };
 
@@ -160,9 +170,15 @@ export const AgendaReportModal: React.FC<AgendaReportModalProps> = ({
     const [y, m, d] = event.date.split('-');
     const formattedDate = `${d}/${m}/${y}`;
 
-    const matchingWorkout = completedWorkouts.find(
-      (w) => w.clientId === event.clientId && (w.date === formattedDate || w.completedAt?.startsWith(event.date))
-    );
+    const matchingWorkout = completedWorkouts.find((w) => {
+      if (w.clientId !== event.clientId) return false;
+      if (w.date === formattedDate) return true;
+      if (w.completedAt) {
+        const localCompletedIso = getLocalDateIso(new Date(w.completedAt));
+        if (localCompletedIso === event.date) return true;
+      }
+      return false;
+    });
 
     if (matchingWorkout) {
       const exCount = matchingWorkout.exercises?.length || 0;

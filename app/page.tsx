@@ -18,6 +18,7 @@ import {
   INITIAL_CALENDAR,
   expandLegacyRecurringEvents,
 } from '@/lib/storage';
+import { getLocalDateIso } from '@/lib/utils';
 import { Header } from '@/components/Header';
 import { BottomNav } from '@/components/BottomNav';
 import { ClientSection } from '@/components/ClientSection';
@@ -26,10 +27,17 @@ import { CreateWorkoutSection } from '@/components/CreateWorkoutSection';
 import { WorkoutExecutionSection } from '@/components/WorkoutExecutionSection';
 import { StudentDietView } from '@/components/StudentDietView';
 import { WorkoutHistoryPage } from '@/components/WorkoutHistoryPage';
+import { PhysicalAssessmentWorkspace } from '@/components/PhysicalAssessmentWorkspace';
 import { AuthScreen } from '@/components/AuthScreen';
 import { TrainerProfileModal } from '@/components/TrainerProfileModal';
 import { StudentSettingsModal } from '@/components/StudentSettingsModal';
-import { testConnection, cloudSync, auth, logoutUser } from '@/lib/firebase';
+import {
+  testConnection,
+  cloudSync,
+  auth,
+  logoutUser,
+  checkIsLinkedStudentAccount,
+} from '@/lib/firebase';
 import { onAuthStateChanged, User } from 'firebase/auth';
 import { RefreshCw, GraduationCap, ShieldCheck } from 'lucide-react';
 import { useInactivitySync } from '@/hooks/useInactivitySync';
@@ -58,6 +66,7 @@ export default function Home() {
 
   // Auth Screen & User state
   const [currentUser, setCurrentUser] = useState<User | null>(null);
+  const [isAuthInitializing, setIsAuthInitializing] = useState(true);
 
   // Trainer Profile state & modal
   const [trainerProfile, setTrainerProfile] = useState<TrainerProfile | null>(null);
@@ -116,42 +125,123 @@ export default function Home() {
     }, 0);
 
     // 3. Listen to Firebase Auth & Subscribe to real-time Cloud Sync
+    let authSequenceId = 0;
     const unsubAuth = onAuthStateChanged(auth, (user) => {
-      setCurrentUser(user);
-      if (user) {
-        const activeStudSession = storage.getStudentSession();
-        const isLockedStudent = Boolean(
-          activeStudSession &&
-            (!user.email ||
-              user.email.trim().toLowerCase() === activeStudSession.email.trim().toLowerCase())
-        );
+      const currentSeq = ++authSequenceId;
 
-        if (isLockedStudent && activeStudSession) {
-          setStudentSession(activeStudSession);
+      if (!user) {
+        setCurrentUser(null);
+        setTrainerProfile(null);
+        setStudentSession(null);
+        setIsTrainerProfileModalOpen(false);
+        cloudSync.unsubscribe();
+        storage.setActiveAccountScope(null);
+        setClients([]);
+        setWorkouts([]);
+        setCalendarEvents([]);
+        setActiveWorkoutForExecution(null);
+        setIsAuthInitializing(false);
+        return;
+      }
+
+      const resolveAndSubscribe = async () => {
+        const isPendingTrainerGoogleCheck =
+          typeof window !== 'undefined' &&
+          sessionStorage.getItem('ironcoach_pending_trainer_google_check') === '1';
+
+        const localStudSession = storage.getStudentSession();
+        let resolvedStudentSession: StudentSessionContext | null = null;
+
+        if (
+          localStudSession &&
+          (!user.email ||
+            user.email.trim().toLowerCase() === localStudSession.email.trim().toLowerCase()) &&
+          localStudSession.trainerUid !== user.uid
+        ) {
+          resolvedStudentSession = localStudSession;
+        } else if (user.email) {
+          // Caso o cache local tenha sido limpo ou o aluno abra em outro navegador,
+          // recupera o vínculo do aluno diretamente da nuvem antes de assumir papel de treinador
+          const linkedAccount = await checkIsLinkedStudentAccount(user.email, user.uid);
+          if (currentSeq !== authSequenceId) return;
+          if (linkedAccount && linkedAccount.trainerUid && linkedAccount.trainerUid !== user.uid) {
+            // Se o aluno tentou entrar via Google na aba "Sou Treinador", mantém AuthScreen montada
+            // para exibir a orientação e o botão "Ir para Sou Aluno" enquanto o logout ocorre
+            if (isPendingTrainerGoogleCheck) {
+              setIsAuthInitializing(false);
+              return;
+            }
+            resolvedStudentSession = {
+              clientId: linkedAccount.clientId,
+              trainerUid: linkedAccount.trainerUid,
+              email: linkedAccount.email,
+              name: linkedAccount.name,
+              birthDate: linkedAccount.birthDate,
+              phone: linkedAccount.phone,
+            };
+          }
+        }
+
+        if (currentSeq !== authSequenceId) return;
+
+        const isLockedStudent = Boolean(resolvedStudentSession);
+
+        if (isLockedStudent && resolvedStudentSession) {
+          const studentScope = `student:${resolvedStudentSession.trainerUid}:${resolvedStudentSession.clientId}`;
+          storage.setActiveAccountScope(studentScope, { isTrainer: false });
+          storage.saveStudentSession(resolvedStudentSession);
+          storage.saveAppRole('student');
+          storage.saveActiveStudentId(resolvedStudentSession.clientId);
+
+          setStudentSession(resolvedStudentSession);
           setAppRole('student');
-          setActiveStudentId(activeStudSession.clientId);
+          setActiveStudentId(resolvedStudentSession.clientId);
           setIsTrainerProfileModalOpen(false);
         } else {
-          setStudentSession(null);
           storage.saveStudentSession(null);
+          storage.setActiveAccountScope(`trainer:${user.uid}`, {
+            isTrainer: true,
+            trainerUid: user.uid,
+          });
+          setStudentSession(null);
+        }
+
+        // Reidrata imediatamente o estado com o cache isolado desta conta
+        const scopedClients = storage.getClients();
+        const scopedWorkouts = storage.getWorkouts();
+        const scopedCalendar = storage.getCalendarEvents();
+        setClients(scopedClients);
+        setWorkouts(scopedWorkouts);
+        setCalendarEvents(scopedCalendar);
+
+        if (!isLockedStudent) {
+          const savedStudentId = storage.getActiveStudentId();
+          if (savedStudentId && scopedClients.some((c) => c.id === savedStudentId)) {
+            setActiveStudentId(savedStudentId);
+          } else if (scopedClients.length > 0) {
+            setActiveStudentId(scopedClients[0].id);
+          } else {
+            setActiveStudentId('');
+          }
         }
 
         const targetSyncUid =
           isLockedStudent &&
-          activeStudSession?.trainerUid &&
-          activeStudSession.trainerUid !== 'local-trainer'
-            ? activeStudSession.trainerUid
+          resolvedStudentSession?.trainerUid &&
+          resolvedStudentSession.trainerUid !== 'local-trainer'
+            ? resolvedStudentSession.trainerUid
             : user.uid;
 
-        // Hydrate local profile immediately if available for this user
+        // Hydrate local profile immediately if available for this trainer
         const localProfile = storage.getTrainerProfile(targetSyncUid);
-        if (localProfile) {
-          setTrainerProfile(localProfile);
-        }
+        setTrainerProfile(localProfile);
 
         if (!isLockedStudent) {
           setCurrentSection('agenda');
         }
+
+        setCurrentUser(user);
+        setIsAuthInitializing(false);
 
         cloudSync.subscribe(targetSyncUid, {
           onClientsChange: (cloudClients) => {
@@ -189,18 +279,16 @@ export default function Home() {
                 setTrainerProfile(fallback);
               } else {
                 setTrainerProfile(cloudProfile || fallback || null);
-                if (!currentStudSession) {
+                if (!currentStudSession && !isLockedStudent) {
                   setIsTrainerProfileModalOpen(true);
                 }
               }
             }
           },
         });
-      } else {
-        setTrainerProfile(null);
-        setIsTrainerProfileModalOpen(false);
-        cloudSync.unsubscribe();
-      }
+      };
+
+      resolveAndSubscribe();
     });
 
     // 4. Listener para reidratação de estado imediata ao concluir forceSync
@@ -309,6 +397,20 @@ export default function Home() {
     setCalendarEvents(updatedEvents);
     storage.saveCalendarEvents(updatedEvents);
     toDeleteEvents.forEach((e) => cloudSync.removeCalendarEvent(e.id));
+
+    // Cascade clean up physical assessments
+    const toDeleteAssessments = storage.getClientPhysicalAssessments(clientId);
+    toDeleteAssessments.forEach((a) => {
+      storage.deletePhysicalAssessment(a.id);
+      cloudSync.removePhysicalAssessment(a.id);
+    });
+
+    // Cascade clean up client diet plan
+    const clientDietPlan = storage.getClientDietPlan(clientId);
+    if (clientDietPlan) {
+      storage.deleteClientDietPlan(clientId);
+      cloudSync.removeDietPlan(clientDietPlan.id);
+    }
 
     if (activeWorkoutForExecution?.clientId === clientId) {
       setActiveWorkoutForExecution(updatedWorkouts[0] || null);
@@ -552,7 +654,7 @@ export default function Home() {
         phone: studentSession.phone,
         contractType: 'Presencial - Mensal',
         contractValue: 750,
-        createdAt: new Date().toISOString().split('T')[0],
+        createdAt: getLocalDateIso(),
       }
     : clients.find((c) => c.id === activeStudentId) || clients[0] || null;
 
@@ -576,6 +678,17 @@ export default function Home() {
     setActiveWorkoutForExecution(null);
     setExecutionNavTrigger((prev) => prev + 1);
   };
+
+  if (isAuthInitializing) {
+    return (
+      <div className="min-h-[100dvh] bg-slate-950 text-slate-100 flex flex-col items-center justify-center gap-3">
+        <RefreshCw className="w-6 h-6 text-emerald-400 animate-spin" />
+        <span className="text-xs font-semibold text-slate-400">
+          Verificando sessão...
+        </span>
+      </div>
+    );
+  }
 
   if (!currentUser) {
     return (
@@ -631,7 +744,9 @@ export default function Home() {
           onLogout={async () => {
             try {
               setIsStudentSettingsModalOpen(false);
+              cloudSync.unsubscribe();
               storage.saveStudentSession(null);
+              storage.setActiveAccountScope(null);
               setStudentSession(null);
               await logoutUser();
               setCurrentUser(null);
@@ -655,7 +770,7 @@ export default function Home() {
                     Nenhum Aluno Cadastrado para Simular o Perfil
                   </h2>
                   <p className="text-xs sm:text-sm text-slate-400 leading-relaxed">
-                    Para visualizar o portal do aluno (Meu Treino, Minha Dieta e Meu Progresso), cadastre pelo menos um aluno no Perfil do Treinador.
+                    Para visualizar o portal do aluno (Meu Treino, Minha Dieta, Avaliação Física e Progresso), cadastre pelo menos um aluno no Perfil do Treinador.
                   </p>
                 </div>
                 <div className="pt-2">
@@ -717,6 +832,23 @@ export default function Home() {
                     className="w-full"
                   >
                     <StudentDietView client={effectiveStudent} />
+                  </motion.div>
+                )}
+
+                {studentSection === 'minha-avaliacao' && (
+                  <motion.div
+                    key={`student-avaliacao-${effectiveStudent.id}`}
+                    initial={{ opacity: 0, y: 10, scale: 0.995 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, y: -8, scale: 0.995 }}
+                    transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+                    className="w-full"
+                  >
+                    <PhysicalAssessmentWorkspace
+                      client={effectiveStudent}
+                      readOnly={true}
+                      hideBackButton={true}
+                    />
                   </motion.div>
                 )}
 
@@ -897,10 +1029,12 @@ export default function Home() {
             currentUser={currentUser}
             onClose={() => setIsTrainerProfileModalOpen(false)}
             onSaveProfile={handleSaveTrainerProfile}
-              onLogout={async () => {
+            onLogout={async () => {
               try {
                 setIsTrainerProfileModalOpen(false);
+                cloudSync.unsubscribe();
                 storage.saveStudentSession(null);
+                storage.setActiveAccountScope(null);
                 setStudentSession(null);
                 await logoutUser();
                 setCurrentUser(null);
@@ -924,7 +1058,9 @@ export default function Home() {
             onLogout={async () => {
               try {
                 setIsStudentSettingsModalOpen(false);
+                cloudSync.unsubscribe();
                 storage.saveStudentSession(null);
+                storage.setActiveAccountScope(null);
                 setStudentSession(null);
                 await logoutUser();
                 setCurrentUser(null);

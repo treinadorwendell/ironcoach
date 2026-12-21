@@ -32,6 +32,7 @@ import {
 } from '@/lib/nutritionEngine';
 import { storage } from '@/lib/storage';
 import { cloudSync } from '@/lib/firebase';
+import { getLocalDateIso } from '@/lib/utils';
 import { DynamicSubstitutionModal } from './DynamicSubstitutionModal';
 import {
   Activity,
@@ -315,7 +316,7 @@ export const ClientNutritionWorkspace: React.FC<ClientNutritionWorkspaceProps> =
     persistPlan(updatedPlan, 'Metas de hidratação atualizadas!');
   };
 
-  const todayDateStr = useMemo(() => new Date().toISOString().split('T')[0], []);
+  const todayDateStr = useMemo(() => getLocalDateIso(), []);
   const currentWaterMl = dietPlan.hydrationConfig?.dailyWaterLog?.[todayDateStr] || 0;
 
   const handleAddWaterMl = (deltaMl: number) => {

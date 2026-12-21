@@ -9,10 +9,12 @@ service cloud.firestore {
 
     // Connectivity test probe
     match /test/{docId} {
-      allow read: if true;
+      allow get: if docId == 'connection';
     }
 
-    // Helper functions
+    // =========================================================================
+    // Helper Functions (Identity, Ownership & Linked Student Verification)
+    // =========================================================================
     function isSignedIn() {
       return request.auth != null;
     }
@@ -21,65 +23,227 @@ service cloud.firestore {
       return isSignedIn() && request.auth.uid == userId;
     }
 
-    // Student Access Directory (created by trainers so registered students can authenticate)
-    match /studentAccounts/{emailKey} {
-      allow get: if true;
-      allow list, write: if isSignedIn();
+    function isValidDocId(docId) {
+      return docId is string && docId.size() >= 1 && docId.size() <= 160;
     }
 
-    // User-scoped data (trainer & linked authenticated students)
-    match /users/{userId} {
-      allow read, write: if isSignedIn();
+    function hasValidAuthEmail() {
+      return isSignedIn()
+        && request.auth.token.email is string
+        && request.auth.token.email.size() >= 5;
+    }
 
-      // Clients
+    function studentAccountPath() {
+      return /databases/$(database)/documents/studentAccounts/$(request.auth.token.email.lower());
+    }
+
+    function isLinkedStudentOf(userId) {
+      return hasValidAuthEmail()
+        && exists(studentAccountPath())
+        && get(studentAccountPath()).data.trainerUid == userId;
+    }
+
+    function linkedStudentClientId() {
+      return get(studentAccountPath()).data.clientId;
+    }
+
+    function isOwnerOrLinkedStudent(userId) {
+      return isOwner(userId) || isLinkedStudentOf(userId);
+    }
+
+    function isValidStudentAccountData(data) {
+      return data.clientId is string && data.clientId.size() >= 1 && data.clientId.size() <= 128
+        && data.trainerUid is string && data.trainerUid.size() >= 1 && data.trainerUid.size() <= 128
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 150
+        && data.email is string && data.email.size() >= 5 && data.email.size() <= 150;
+    }
+
+    function isValidClientData(data) {
+      return data.id is string && data.id.size() >= 1 && data.id.size() <= 128
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 150;
+    }
+
+    function isValidWorkoutData(data) {
+      return data.id is string && data.id.size() >= 1 && data.id.size() <= 128
+        && data.clientId is string && data.clientId.size() >= 1 && data.clientId.size() <= 128
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 150;
+    }
+
+    function isValidCalendarData(data) {
+      return data.id is string && data.id.size() >= 1 && data.id.size() <= 128
+        && data.clientId is string && data.clientId.size() >= 1 && data.clientId.size() <= 128
+        && data.date is string && data.date.size() >= 8 && data.date.size() <= 30;
+    }
+
+    function isValidCompletedWorkoutData(data) {
+      return data.id is string && data.id.size() >= 1 && data.id.size() <= 128
+        && data.clientId is string && data.clientId.size() >= 1 && data.clientId.size() <= 128;
+    }
+
+    function isValidDietPlanData(data) {
+      return data.id is string && data.id.size() >= 1 && data.id.size() <= 128
+        && data.clientId is string && data.clientId.size() >= 1 && data.clientId.size() <= 128;
+    }
+
+    function isValidPhysicalAssessmentData(data) {
+      return data.id is string && data.id.size() >= 1 && data.id.size() <= 128
+        && data.clientId is string && data.clientId.size() >= 1 && data.clientId.size() <= 128
+        && data.date is string && data.date.size() >= 8 && data.date.size() <= 30
+        && data.weightKg is number && data.weightKg > 0 && data.weightKg <= 400
+        && data.heightCm is number && data.heightCm > 0 && data.heightCm <= 260;
+    }
+
+    // =========================================================================
+    // Student Access Directory (email-keyed lookup for student portal login)
+    // Listing is strictly disabled to prevent credential/email enumeration.
+    // =========================================================================
+    match /studentAccounts/{emailKey} {
+      allow get: if isValidDocId(emailKey);
+      allow list: if false;
+      allow create: if isSignedIn()
+        && isValidDocId(emailKey)
+        && isValidStudentAccountData(request.resource.data)
+        && request.resource.data.trainerUid == request.auth.uid;
+      allow update: if isSignedIn()
+        && isValidDocId(emailKey)
+        && isValidStudentAccountData(request.resource.data)
+        && (
+          (resource.data.trainerUid == request.auth.uid
+            && request.resource.data.trainerUid == request.auth.uid)
+          || (hasValidAuthEmail()
+            && request.auth.token.email.lower() == emailKey
+            && request.resource.data.trainerUid == resource.data.trainerUid
+            && request.resource.data.clientId == resource.data.clientId)
+        );
+      allow delete: if isSignedIn()
+        && isValidDocId(emailKey)
+        && resource.data.trainerUid == request.auth.uid;
+    }
+
+    // =========================================================================
+    // Trainer-Scoped Data (strictly isolated per trainerUid + linked students)
+    // =========================================================================
+    match /users/{userId} {
+      allow read, write: if isOwner(userId);
+
+      // Clients (trainer manages all; linked student can read and update own profile only)
       match /clients/{clientId} {
-        allow read, write: if isSignedIn();
+        allow get: if isValidDocId(clientId) && isOwnerOrLinkedStudent(userId);
+        allow list: if isOwnerOrLinkedStudent(userId);
+        allow create: if isOwner(userId)
+          && isValidDocId(clientId)
+          && isValidClientData(request.resource.data);
+        allow update: if isValidDocId(clientId)
+          && isValidClientData(request.resource.data)
+          && (
+            isOwner(userId)
+            || (isLinkedStudentOf(userId) && linkedStudentClientId() == clientId)
+          );
+        allow delete: if isOwner(userId) && isValidDocId(clientId);
       }
 
       // Workout Programs
       match /workouts/{workoutId} {
-        allow read, write: if isSignedIn();
+        allow get: if isValidDocId(workoutId) && isOwnerOrLinkedStudent(userId);
+        allow list: if isOwnerOrLinkedStudent(userId);
+        allow create: if isValidDocId(workoutId)
+          && isValidWorkoutData(request.resource.data)
+          && (
+            isOwner(userId)
+            || (isLinkedStudentOf(userId) && request.resource.data.clientId == linkedStudentClientId())
+          );
+        allow update, delete: if isOwner(userId) && isValidDocId(workoutId);
       }
 
-      // Calendar Events
+      // Calendar Events (linked student can record completion of own session)
       match /calendar/{eventId} {
-        allow read, write: if isSignedIn();
+        allow get: if isValidDocId(eventId) && isOwnerOrLinkedStudent(userId);
+        allow list: if isOwnerOrLinkedStudent(userId);
+        allow create, update: if isValidDocId(eventId)
+          && isValidCalendarData(request.resource.data)
+          && (
+            isOwner(userId)
+            || (isLinkedStudentOf(userId) && request.resource.data.clientId == linkedStudentClientId())
+          );
+        allow delete: if isOwner(userId) && isValidDocId(eventId);
       }
 
-      // Completed Workout History (exclusive per client profile)
+      // Completed Workout History
       match /completedWorkouts/{workoutId} {
-        allow read, write: if isSignedIn();
+        allow get: if isValidDocId(workoutId) && isOwnerOrLinkedStudent(userId);
+        allow list: if isOwnerOrLinkedStudent(userId);
+        allow create, update: if isValidDocId(workoutId)
+          && isValidCompletedWorkoutData(request.resource.data)
+          && (
+            isOwner(userId)
+            || (isLinkedStudentOf(userId) && request.resource.data.clientId == linkedStudentClientId())
+          );
+        allow delete: if isOwner(userId) && isValidDocId(workoutId);
       }
 
       // Exercise History (weight progressions)
       match /exerciseHistory/{historyId} {
-        allow read, write: if isSignedIn();
+        allow get: if isValidDocId(historyId) && isOwnerOrLinkedStudent(userId);
+        allow list: if isOwnerOrLinkedStudent(userId);
+        allow create, update: if isValidDocId(historyId)
+          && (
+            isOwner(userId)
+            || (isLinkedStudentOf(userId) && request.resource.data.clientId == linkedStudentClientId())
+          );
+        allow delete: if isOwner(userId) && isValidDocId(historyId);
       }
 
-      // Custom Exercise Database
+      // Custom Exercise Database (trainer-authored; read-only for linked students)
       match /customExercises/{exerciseId} {
-        allow read: if isSignedIn();
-        allow write: if isOwner(userId);
+        allow get: if isValidDocId(exerciseId) && isOwnerOrLinkedStudent(userId);
+        allow list: if isOwnerOrLinkedStudent(userId);
+        allow create, update, delete: if isOwner(userId) && isValidDocId(exerciseId);
       }
 
       // Snapshots de exercícios concluídos e PSE
       match /exerciseSnapshots/{snapshotId} {
-        allow read, write: if isSignedIn();
+        allow get: if isValidDocId(snapshotId) && isOwnerOrLinkedStudent(userId);
+        allow list: if isOwnerOrLinkedStudent(userId);
+        allow create, update: if isValidDocId(snapshotId)
+          && (
+            isOwner(userId)
+            || (isLinkedStudentOf(userId) && request.resource.data.clientId == linkedStudentClientId())
+          );
+        allow delete: if isOwner(userId) && isValidDocId(snapshotId);
       }
 
-      // Diet Plans prescribed by trainer
+      // Diet Plans (trainer manages all; linked student can update own hydration/substitutions)
       match /dietPlans/{planId} {
-        allow read, write: if isSignedIn();
+        allow get: if isValidDocId(planId) && isOwnerOrLinkedStudent(userId);
+        allow list: if isOwnerOrLinkedStudent(userId);
+        allow create, update: if isValidDocId(planId)
+          && isValidDietPlanData(request.resource.data)
+          && (
+            isOwner(userId)
+            || (isLinkedStudentOf(userId) && request.resource.data.clientId == linkedStudentClientId())
+          );
+        allow delete: if isOwner(userId) && isValidDocId(planId);
       }
 
-      // Settings and Active Sessions between tablets
+      // Physical Assessments (Jackson & Pollock skinfolds & circumferences; read-only for students)
+      match /physicalAssessments/{assessmentId} {
+        allow get: if isValidDocId(assessmentId) && isOwnerOrLinkedStudent(userId);
+        allow list: if isOwnerOrLinkedStudent(userId);
+        allow create, update: if isOwner(userId)
+          && isValidDocId(assessmentId)
+          && isValidPhysicalAssessmentData(request.resource.data);
+        allow delete: if isOwner(userId) && isValidDocId(assessmentId);
+      }
+
+      // Settings (trainerProfile, nutritionLibrary trainer-only write; activeSession writable by linked student)
       match /settings/{settingId} {
-        allow read, write: if isSignedIn();
-      }
-
-      // Any subcollection for this owner
-      match /{allChildren=**} {
-        allow read, write: if isSignedIn();
+        allow get: if isValidDocId(settingId) && isOwnerOrLinkedStudent(userId);
+        allow list: if isOwner(userId);
+        allow write: if isValidDocId(settingId)
+          && (
+            isOwner(userId)
+            || (isLinkedStudentOf(userId) && settingId == 'activeSession')
+          );
       }
     }
   }

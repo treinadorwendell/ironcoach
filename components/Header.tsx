@@ -6,6 +6,7 @@ import {
   ShieldCheck,
   GraduationCap,
   Settings,
+  Users,
 } from 'lucide-react';
 import { PWAInstallButton } from './PWAInstallButton';
 import { OfflineIndicator } from './OfflineIndicator';
@@ -39,6 +40,7 @@ export const Header: React.FC<HeaderProps> = ({
   isStudentAccountLocked = false,
   clients = [],
   activeStudentId,
+  onSelectStudentId,
 }) => {
   const trainerDisplayName =
     trainerProfile?.name?.trim() ||
@@ -174,7 +176,7 @@ export const Header: React.FC<HeaderProps> = ({
             </div>
           )}
 
-          <div className="hidden sm:flex items-center gap-2">
+          <div className="flex items-center gap-1.5 sm:gap-2">
             <CloudSyncBadge />
             <OfflineIndicator />
           </div>
@@ -182,6 +184,28 @@ export const Header: React.FC<HeaderProps> = ({
           <PWAInstallButton />
         </div>
       </nav>
+
+      {/* Seletor de aluno quando o treinador ativa o modo "Ver como Aluno" */}
+      {!isTrainer && !isStudentAccountLocked && onSelectStudentId && clients.length > 0 && (
+        <div className="w-full border-t border-slate-800/80 bg-slate-900/90 pl-[max(0.75rem,var(--sal))] pr-[max(0.75rem,var(--sar))] sm:pl-[max(1.25rem,var(--sal))] sm:pr-[max(1.25rem,var(--sar))] lg:pl-[max(1.5rem,var(--sal))] lg:pr-[max(1.5rem,var(--sar))] py-1.5 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 text-[11px] font-bold text-cyan-300 shrink-0">
+            <Users className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+            <span>Pré-visualizando:</span>
+          </div>
+          <select
+            aria-label="Selecionar aluno para pré-visualização"
+            value={currentStudent?.id || ''}
+            onChange={(e) => onSelectStudentId(e.target.value)}
+            className="flex-1 max-w-xs h-8 px-2.5 rounded-lg bg-slate-950 border border-slate-700 text-xs font-semibold text-white focus:outline-none focus:border-cyan-500 cursor-pointer"
+          >
+            {clients.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
     </header>
   );
 };

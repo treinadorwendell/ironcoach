@@ -18,6 +18,7 @@ import {
 } from '@/types';
 import { storage } from '@/lib/storage';
 import { cloudSync } from '@/lib/firebase';
+import { getLocalDateIso } from '@/lib/utils';
 import {
   Plus,
   Trash2,
@@ -302,9 +303,9 @@ export const CreateWorkoutSection: React.FC<CreateWorkoutSectionProps> = ({
   const [newProgName, setNewProgName] = useState('');
   const [newProgGoal, setNewProgGoal] = useState('Hipertrofia Máxima');
   const [newProgStartDate, setNewProgStartDate] = useState(
-    new Date().toISOString().split('T')[0]
+    () => getLocalDateIso()
   );
-  const [newProgEndDate, setNewProgEndDate] = useState('2026-12-31');
+  const [newProgEndDate, setNewProgEndDate] = useState(() => `${new Date().getFullYear()}-12-31`);
 
   // Edit Program Info Modal State
   const [isEditProgramModalOpen, setIsEditProgramModalOpen] = useState(false);
@@ -510,8 +511,8 @@ export const CreateWorkoutSection: React.FC<CreateWorkoutSectionProps> = ({
     setEditProgId(prog.id);
     setEditProgName(prog.name);
     setEditProgGoal(prog.goal || '');
-    setEditProgStartDate(prog.startDate || new Date().toISOString().split('T')[0]);
-    setEditProgEndDate(prog.endDate || '2026-12-31');
+    setEditProgStartDate(prog.startDate || getLocalDateIso());
+    setEditProgEndDate(prog.endDate || `${new Date().getFullYear()}-12-31`);
     setIsEditProgramModalOpen(true);
   };
 
@@ -606,7 +607,7 @@ export const CreateWorkoutSection: React.FC<CreateWorkoutSectionProps> = ({
       splits: [],
       weekDays: [],
       exercises: [],
-      createdAt: new Date().toISOString().split('T')[0],
+      createdAt: getLocalDateIso(),
     };
 
     onSaveWorkout(newProgram);
@@ -1947,7 +1948,7 @@ export const CreateWorkoutSection: React.FC<CreateWorkoutSectionProps> = ({
         {isHoldingThis && (
           <div className="absolute top-0 left-0 right-0 h-1.5 bg-slate-800 rounded-t-2xl overflow-hidden z-30">
             <div
-              className="h-full bg-cyan-400 )] transition-all duration-75"
+              className="h-full bg-cyan-400 transition-all duration-75"
               style={{ width: `${holdProgress}%` }}
             />
           </div>
@@ -4042,7 +4043,7 @@ export const CreateWorkoutSection: React.FC<CreateWorkoutSectionProps> = ({
 
       {/* Slide-in panel from the right edge */}
       <div
-        className={`fixed top-0 right-0 bottom-0 z-50 w-full sm:w-[490px] md:w-[540px] max-w-full bg-slate-900 border-l border-slate-800 )] flex flex-col transform transition-transform duration-300 ease-out ${
+        className={`fixed top-0 right-0 bottom-0 z-50 w-full sm:w-[490px] md:w-[540px] max-w-full bg-slate-900 border-l border-slate-800 flex flex-col transform transition-transform duration-300 ease-out ${
           isChangesDrawerOpen ? 'translate-x-0' : 'translate-x-full pointer-events-none'
         }`}
         role="dialog"

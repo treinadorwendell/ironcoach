@@ -22,11 +22,15 @@ import {
   PendingSyncOperation,
   PendingSyncOperationType,
   StudentIndependentProgressPersist,
+  PhysicalAssessment,
 } from '@/types';
 import { INITIAL_EXERCISE_DATABASE } from './exerciseDatabase';
 import { getInitialProfessionalLibrary } from './nutritionEngine';
 
-const STORAGE_KEYS = {
+const ACTIVE_ACCOUNT_SCOPE_KEY = 'ironcoach_active_account_scope_v1';
+const LEGACY_SCOPE_MIGRATED_KEY = 'ironcoach_legacy_scope_migrated_v1';
+
+const BASE_STORAGE_KEYS = {
   CLIENTS: 'ironcoach_clients_v1',
   WORKOUTS: 'ironcoach_workouts_v2',
   CALENDAR: 'ironcoach_calendar_v1',
@@ -40,6 +44,7 @@ const STORAGE_KEYS = {
   TRAINER_PROFILE: 'ironcoach_trainer_profile_v1',
   CUSTOM_METHODS: 'ironcoach_custom_methods_v1',
   DIET_PLANS: 'ironcoach_diet_plans_v1',
+  PHYSICAL_ASSESSMENTS: 'ironcoach_physical_assessments_v1',
   NUTRITION_LIBRARY: 'ironcoach_nutrition_library_v1',
   APP_ROLE: 'ironcoach_app_role_v1',
   ACTIVE_STUDENT_ID: 'ironcoach_active_student_id_v1',
@@ -47,6 +52,258 @@ const STORAGE_KEYS = {
   PENDING_SYNC_QUEUE: 'ironcoach_pending_sync_queue_v1',
   STUDENT_SESSIONS_PERSIST: 'ironcoach_student_sessions_persist_v1',
   STUDENT_PROGRESS_PERSIST: 'ironcoach_student_progress_persist_v1',
+} as const;
+
+const ACCOUNT_SCOPED_BASE_KEYS: readonly string[] = [
+  BASE_STORAGE_KEYS.CLIENTS,
+  BASE_STORAGE_KEYS.WORKOUTS,
+  BASE_STORAGE_KEYS.CALENDAR,
+  BASE_STORAGE_KEYS.HISTORY,
+  BASE_STORAGE_KEYS.ACTIVE_SESSION,
+  BASE_STORAGE_KEYS.COMPLETED_WORKOUTS,
+  BASE_STORAGE_KEYS.EXERCISE_DATABASE,
+  BASE_STORAGE_KEYS.EXERCISE_FINISHED_SNAPSHOTS,
+  BASE_STORAGE_KEYS.EXERCISE_COMMENTS,
+  BASE_STORAGE_KEYS.CUSTOM_METHODS,
+  BASE_STORAGE_KEYS.DIET_PLANS,
+  BASE_STORAGE_KEYS.PHYSICAL_ASSESSMENTS,
+  BASE_STORAGE_KEYS.NUTRITION_LIBRARY,
+  BASE_STORAGE_KEYS.ACTIVE_STUDENT_ID,
+  BASE_STORAGE_KEYS.PENDING_SYNC_QUEUE,
+  BASE_STORAGE_KEYS.STUDENT_SESSIONS_PERSIST,
+  BASE_STORAGE_KEYS.STUDENT_PROGRESS_PERSIST,
+];
+
+let cachedAccountScope: string | null | undefined = undefined;
+
+function getCurrentAccountScope(): string | null {
+  if (typeof window === 'undefined') return null;
+  if (cachedAccountScope !== undefined) {
+    return cachedAccountScope;
+  }
+  try {
+    const saved = localStorage.getItem(ACTIVE_ACCOUNT_SCOPE_KEY);
+    cachedAccountScope = saved && saved.trim() ? saved.trim() : null;
+  } catch {
+    cachedAccountScope = null;
+  }
+  return cachedAccountScope;
+}
+
+function resolveScopedKey(baseKey: string): string {
+  const scope = getCurrentAccountScope();
+  return scope ? `${baseKey}::${scope}` : baseKey;
+}
+
+function isQuotaExceededError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const domErr = err as { name?: string; code?: number; message?: string };
+  return (
+    domErr.name === 'QuotaExceededError' ||
+    domErr.name === 'NS_ERROR_DOM_QUOTA_REACHED' ||
+    domErr.code === 22 ||
+    domErr.code === 1014 ||
+    Boolean(domErr.message && domErr.message.toLowerCase().includes('quota'))
+  );
+}
+
+function cleanupMigratedLegacyKeys(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.removeItem(BASE_STORAGE_KEYS.LEGACY_EXERCISE_DATABASE);
+    if (!localStorage.getItem(LEGACY_SCOPE_MIGRATED_KEY)) return;
+
+    ACCOUNT_SCOPED_BASE_KEYS.forEach((baseKey) => {
+      try {
+        localStorage.removeItem(baseKey);
+      } catch {
+        // ignore individual removal errors
+      }
+    });
+
+    // Remove legacy unscoped trainer profile if a scoped one already exists
+    const hasScopedTrainerProfile = Object.keys(localStorage).some((k) =>
+      k.startsWith(`${BASE_STORAGE_KEYS.TRAINER_PROFILE}_`)
+    );
+    if (hasScopedTrainerProfile) {
+      localStorage.removeItem(BASE_STORAGE_KEYS.TRAINER_PROFILE);
+    }
+  } catch {
+    // ignore cleanup errors
+  }
+}
+
+function evictStorageTier(tier: 1 | 2 | 3 | 4, protectedKey: string): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const activeScope = getCurrentAccountScope();
+
+    if (tier === 1) {
+      // Tier 1: Remove migrated legacy unscoped duplicates + obsolete legacy exercise DB
+      cleanupMigratedLegacyKeys();
+      localStorage.removeItem(BASE_STORAGE_KEYS.LEGACY_EXERCISE_DATABASE);
+      return;
+    }
+
+    if (tier === 2) {
+      // Tier 2: Remove redundant mirror stores (STUDENT_PROGRESS_PERSIST across all scopes,
+      // and non-active STUDENT_SESSIONS_PERSIST)
+      const allKeys = Object.keys(localStorage);
+      allKeys.forEach((k) => {
+        if (k === protectedKey) return;
+        if (k.startsWith(BASE_STORAGE_KEYS.STUDENT_PROGRESS_PERSIST)) {
+          localStorage.removeItem(k);
+        } else if (
+          k.startsWith(BASE_STORAGE_KEYS.STUDENT_SESSIONS_PERSIST) &&
+          (!activeScope || !k.endsWith(`::${activeScope}`))
+        ) {
+          localStorage.removeItem(k);
+        }
+      });
+      return;
+    }
+
+    if (tier === 3) {
+      // Tier 3: Evict regenerable cloud-backed caches belonging to OTHER account scopes
+      // NEVER touch PENDING_SYNC_QUEUE, STUDENT_SESSION, APP_ROLE, or ACTIVE_ACCOUNT_SCOPE_KEY
+      const protectedPrefixes = [
+        BASE_STORAGE_KEYS.PENDING_SYNC_QUEUE,
+        BASE_STORAGE_KEYS.STUDENT_SESSION,
+        BASE_STORAGE_KEYS.APP_ROLE,
+        ACTIVE_ACCOUNT_SCOPE_KEY,
+        LEGACY_SCOPE_MIGRATED_KEY,
+      ];
+      const otherScopeEntries: { key: string; size: number }[] = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (!k || k === protectedKey) continue;
+        if (protectedPrefixes.some((p) => k.startsWith(p))) continue;
+
+        const isScopedOther =
+          k.includes('::') && (!activeScope || !k.endsWith(`::${activeScope}`));
+        const isOtherTrainerProfile =
+          k.startsWith(`${BASE_STORAGE_KEYS.TRAINER_PROFILE}_`) &&
+          (!activeScope ||
+            !activeScope.startsWith('trainer:') ||
+            k !== `${BASE_STORAGE_KEYS.TRAINER_PROFILE}_${activeScope.slice('trainer:'.length)}`);
+
+        if (isScopedOther || isOtherTrainerProfile) {
+          const val = localStorage.getItem(k);
+          otherScopeEntries.push({ key: k, size: val ? val.length : 0 });
+        }
+      }
+      // Remove largest other-account caches first (they will re-sync from Firestore on next login)
+      otherScopeEntries.sort((a, b) => b.size - a.size);
+      otherScopeEntries.forEach((entry) => {
+        try {
+          localStorage.removeItem(entry.key);
+        } catch {
+          // ignore
+        }
+      });
+      return;
+    }
+
+    if (tier === 4) {
+      // Tier 4: Trim heavy regenerable caches inside the current scope
+      const nutKey = STORAGE_KEYS.NUTRITION_LIBRARY;
+      if (nutKey !== protectedKey) {
+        localStorage.removeItem(nutKey);
+      }
+
+      const sessPersistKey = STORAGE_KEYS.STUDENT_SESSIONS_PERSIST;
+      if (sessPersistKey !== protectedKey) {
+        localStorage.removeItem(sessPersistKey);
+      }
+
+      const snapKey = STORAGE_KEYS.EXERCISE_FINISHED_SNAPSHOTS;
+      if (snapKey !== protectedKey) {
+        const rawSnaps = localStorage.getItem(snapKey);
+        if (rawSnaps) {
+          try {
+            const snaps = JSON.parse(rawSnaps);
+            if (Array.isArray(snaps) && snaps.length > 25) {
+              localStorage.setItem(snapKey, JSON.stringify(snaps.slice(-25)));
+            } else {
+              localStorage.removeItem(snapKey);
+            }
+          } catch {
+            localStorage.removeItem(snapKey);
+          }
+        }
+      }
+
+      const completedKey = STORAGE_KEYS.COMPLETED_WORKOUTS;
+      if (completedKey !== protectedKey) {
+        const rawComp = localStorage.getItem(completedKey);
+        if (rawComp) {
+          try {
+            const comp = JSON.parse(rawComp);
+            if (Array.isArray(comp) && comp.length > 30) {
+              localStorage.setItem(completedKey, JSON.stringify(comp.slice(0, 30)));
+            }
+          } catch {
+            localStorage.removeItem(completedKey);
+          }
+        }
+      }
+    }
+  } catch {
+    // ignore eviction errors
+  }
+}
+
+function safeSetItem(key: string, value: string): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    localStorage.setItem(key, value);
+    return true;
+  } catch (err) {
+    if (!isQuotaExceededError(err)) {
+      console.warn(`Storage write failed for ${key}:`, err);
+      return false;
+    }
+
+    // Progressive eviction across tiers until the write succeeds
+    for (const tier of [1, 2, 3, 4] as const) {
+      evictStorageTier(tier, key);
+      try {
+        localStorage.setItem(key, value);
+        return true;
+      } catch (retryErr) {
+        if (!isQuotaExceededError(retryErr)) {
+          return false;
+        }
+      }
+    }
+
+    console.warn(`Local storage quota full; skipped caching ${key} (cloud sync remains active).`);
+    return false;
+  }
+}
+
+const STORAGE_KEYS = {
+  get CLIENTS() { return resolveScopedKey(BASE_STORAGE_KEYS.CLIENTS); },
+  get WORKOUTS() { return resolveScopedKey(BASE_STORAGE_KEYS.WORKOUTS); },
+  get CALENDAR() { return resolveScopedKey(BASE_STORAGE_KEYS.CALENDAR); },
+  get HISTORY() { return resolveScopedKey(BASE_STORAGE_KEYS.HISTORY); },
+  get ACTIVE_SESSION() { return resolveScopedKey(BASE_STORAGE_KEYS.ACTIVE_SESSION); },
+  get COMPLETED_WORKOUTS() { return resolveScopedKey(BASE_STORAGE_KEYS.COMPLETED_WORKOUTS); },
+  get EXERCISE_DATABASE() { return resolveScopedKey(BASE_STORAGE_KEYS.EXERCISE_DATABASE); },
+  LEGACY_EXERCISE_DATABASE: BASE_STORAGE_KEYS.LEGACY_EXERCISE_DATABASE,
+  get EXERCISE_FINISHED_SNAPSHOTS() { return resolveScopedKey(BASE_STORAGE_KEYS.EXERCISE_FINISHED_SNAPSHOTS); },
+  get EXERCISE_COMMENTS() { return resolveScopedKey(BASE_STORAGE_KEYS.EXERCISE_COMMENTS); },
+  TRAINER_PROFILE: BASE_STORAGE_KEYS.TRAINER_PROFILE,
+  get CUSTOM_METHODS() { return resolveScopedKey(BASE_STORAGE_KEYS.CUSTOM_METHODS); },
+  get DIET_PLANS() { return resolveScopedKey(BASE_STORAGE_KEYS.DIET_PLANS); },
+  get PHYSICAL_ASSESSMENTS() { return resolveScopedKey(BASE_STORAGE_KEYS.PHYSICAL_ASSESSMENTS); },
+  get NUTRITION_LIBRARY() { return resolveScopedKey(BASE_STORAGE_KEYS.NUTRITION_LIBRARY); },
+  APP_ROLE: BASE_STORAGE_KEYS.APP_ROLE,
+  get ACTIVE_STUDENT_ID() { return resolveScopedKey(BASE_STORAGE_KEYS.ACTIVE_STUDENT_ID); },
+  STUDENT_SESSION: BASE_STORAGE_KEYS.STUDENT_SESSION,
+  get PENDING_SYNC_QUEUE() { return resolveScopedKey(BASE_STORAGE_KEYS.PENDING_SYNC_QUEUE); },
+  get STUDENT_SESSIONS_PERSIST() { return resolveScopedKey(BASE_STORAGE_KEYS.STUDENT_SESSIONS_PERSIST); },
+  get STUDENT_PROGRESS_PERSIST() { return resolveScopedKey(BASE_STORAGE_KEYS.STUDENT_PROGRESS_PERSIST); },
 };
 
 export function isStudentAccessComplete(client?: Client | null): boolean {
@@ -67,14 +324,14 @@ export const CLEAN_SLATE_KEY = 'ironcoach_clean_slate_v3_applied';
 export function purgeAllSampleData() {
   if (typeof window === 'undefined') return;
   try {
-    localStorage.setItem(STORAGE_KEYS.CLIENTS, JSON.stringify([]));
-    localStorage.setItem(STORAGE_KEYS.WORKOUTS, JSON.stringify([]));
-    localStorage.setItem(STORAGE_KEYS.CALENDAR, JSON.stringify([]));
-    localStorage.setItem(STORAGE_KEYS.COMPLETED_WORKOUTS, JSON.stringify([]));
-    localStorage.setItem(STORAGE_KEYS.HISTORY, JSON.stringify({}));
+    safeSetItem(STORAGE_KEYS.CLIENTS, JSON.stringify([]));
+    safeSetItem(STORAGE_KEYS.WORKOUTS, JSON.stringify([]));
+    safeSetItem(STORAGE_KEYS.CALENDAR, JSON.stringify([]));
+    safeSetItem(STORAGE_KEYS.COMPLETED_WORKOUTS, JSON.stringify([]));
+    safeSetItem(STORAGE_KEYS.HISTORY, JSON.stringify({}));
     localStorage.removeItem(STORAGE_KEYS.ACTIVE_SESSION);
     localStorage.removeItem(STORAGE_KEYS.EXERCISE_FINISHED_SNAPSHOTS);
-    localStorage.setItem(CLEAN_SLATE_KEY, 'true');
+    safeSetItem(CLEAN_SLATE_KEY, 'true');
   } catch (e) {
     console.error('Error purging sample data:', e);
   }
@@ -234,6 +491,79 @@ export const storage = {
     purgeAllSampleData();
   },
 
+  getActiveAccountScope(): string | null {
+    return getCurrentAccountScope();
+  },
+
+  /**
+   * Define o escopo isolado de cache local para a conta atual (treinador ou aluno).
+   * Preserva o cache offline individual de cada conta sem misturar dados ao trocar de usuário.
+   * Na primeira vez de um treinador após a atualização, migra dados legados não-escopados apenas uma vez.
+   */
+  setActiveAccountScope(
+    scopeId: string | null,
+    options?: { isTrainer?: boolean; trainerUid?: string }
+  ) {
+    if (typeof window === 'undefined') return;
+    try {
+      const normalizedScope = scopeId && scopeId.trim() ? scopeId.trim() : null;
+      cachedAccountScope = normalizedScope;
+
+      if (normalizedScope) {
+        safeSetItem(ACTIVE_ACCOUNT_SCOPE_KEY, normalizedScope);
+      } else {
+        localStorage.removeItem(ACTIVE_ACCOUNT_SCOPE_KEY);
+      }
+
+      // Remove redundâncias legadas já migradas para liberar cota no localStorage
+      cleanupMigratedLegacyKeys();
+
+      // Migração segura única de chaves legadas (MOVENDO em vez de duplicar) apenas para o 1º treinador
+      if (normalizedScope && options?.isTrainer) {
+        const alreadyMigrated = localStorage.getItem(LEGACY_SCOPE_MIGRATED_KEY);
+        if (!alreadyMigrated) {
+          const hasLegacyData = ACCOUNT_SCOPED_BASE_KEYS.some((baseKey) => {
+            const val = localStorage.getItem(baseKey);
+            return val !== null && val !== '[]' && val !== '{}';
+          });
+          if (hasLegacyData) {
+            ACCOUNT_SCOPED_BASE_KEYS.forEach((baseKey) => {
+              const legacyVal = localStorage.getItem(baseKey);
+              if (legacyVal === null) return;
+              // Não copiar mirror redundante STUDENT_PROGRESS_PERSIST
+              if (baseKey === BASE_STORAGE_KEYS.STUDENT_PROGRESS_PERSIST) {
+                localStorage.removeItem(baseKey);
+                return;
+              }
+              const scopedTarget = `${baseKey}::${normalizedScope}`;
+              if (localStorage.getItem(scopedTarget) === null) {
+                safeSetItem(scopedTarget, legacyVal);
+              }
+              localStorage.removeItem(baseKey);
+            });
+            // Migrar também perfil legado do treinador se ainda não existir perfil escopado
+            const trainerUid = options.trainerUid;
+            if (trainerUid) {
+              const scopedProfileKey = `${BASE_STORAGE_KEYS.TRAINER_PROFILE}_${trainerUid}`;
+              const legacyProfile = localStorage.getItem(BASE_STORAGE_KEYS.TRAINER_PROFILE);
+              if (legacyProfile) {
+                if (localStorage.getItem(scopedProfileKey) === null) {
+                  safeSetItem(scopedProfileKey, legacyProfile);
+                }
+                localStorage.removeItem(BASE_STORAGE_KEYS.TRAINER_PROFILE);
+              }
+            }
+          }
+          safeSetItem(LEGACY_SCOPE_MIGRATED_KEY, normalizedScope);
+        }
+      }
+
+      window.dispatchEvent(new Event('ironcoach:data-synced'));
+    } catch (e) {
+      console.error('Error setting active account scope:', e);
+    }
+  },
+
   getAppRole(): AppUserRole {
     if (typeof window === 'undefined') return 'trainer';
     try {
@@ -249,11 +579,7 @@ export const storage = {
 
   saveAppRole(role: AppUserRole) {
     if (typeof window === 'undefined') return;
-    try {
-      localStorage.setItem(STORAGE_KEYS.APP_ROLE, role);
-    } catch (e) {
-      console.error('Error saving app role:', e);
-    }
+    safeSetItem(STORAGE_KEYS.APP_ROLE, role);
   },
 
   getActiveStudentId(): string | null {
@@ -269,7 +595,7 @@ export const storage = {
     if (typeof window === 'undefined') return;
     try {
       if (studentId) {
-        localStorage.setItem(STORAGE_KEYS.ACTIVE_STUDENT_ID, studentId);
+        safeSetItem(STORAGE_KEYS.ACTIVE_STUDENT_ID, studentId);
       } else {
         localStorage.removeItem(STORAGE_KEYS.ACTIVE_STUDENT_ID);
       }
@@ -293,7 +619,7 @@ export const storage = {
     if (typeof window === 'undefined') return;
     try {
       if (session) {
-        localStorage.setItem(STORAGE_KEYS.STUDENT_SESSION, JSON.stringify(session));
+        safeSetItem(STORAGE_KEYS.STUDENT_SESSION, JSON.stringify(session));
       } else {
         localStorage.removeItem(STORAGE_KEYS.STUDENT_SESSION);
       }
@@ -310,6 +636,13 @@ export const storage = {
         if (scopedData) {
           return JSON.parse(scopedData);
         }
+        return null;
+      }
+      const scope = getCurrentAccountScope();
+      if (scope && scope.startsWith('trainer:')) {
+        const scopedUid = scope.slice('trainer:'.length);
+        const scopedData = localStorage.getItem(`${STORAGE_KEYS.TRAINER_PROFILE}_${scopedUid}`);
+        return scopedData ? JSON.parse(scopedData) : null;
       }
       const data = localStorage.getItem(STORAGE_KEYS.TRAINER_PROFILE);
       if (!data) return null;
@@ -323,9 +656,16 @@ export const storage = {
     if (typeof window === 'undefined') return;
     try {
       const serialized = JSON.stringify(profile);
-      localStorage.setItem(STORAGE_KEYS.TRAINER_PROFILE, serialized);
       if (userId) {
-        localStorage.setItem(`${STORAGE_KEYS.TRAINER_PROFILE}_${userId}`, serialized);
+        safeSetItem(`${STORAGE_KEYS.TRAINER_PROFILE}_${userId}`, serialized);
+      } else {
+        const scope = getCurrentAccountScope();
+        if (scope && scope.startsWith('trainer:')) {
+          const scopedUid = scope.slice('trainer:'.length);
+          safeSetItem(`${STORAGE_KEYS.TRAINER_PROFILE}_${scopedUid}`, serialized);
+        } else {
+          safeSetItem(STORAGE_KEYS.TRAINER_PROFILE, serialized);
+        }
       }
       setTimeout(() => {
         if (typeof window !== 'undefined') {
@@ -347,7 +687,6 @@ export const storage = {
     try {
       const data = localStorage.getItem(STORAGE_KEYS.CLIENTS);
       if (!data) {
-        localStorage.setItem(STORAGE_KEYS.CLIENTS, JSON.stringify(INITIAL_CLIENTS));
         return INITIAL_CLIENTS;
       }
       return JSON.parse(data);
@@ -358,11 +697,7 @@ export const storage = {
 
   saveClients(clients: Client[]) {
     if (typeof window === 'undefined') return;
-    try {
-      localStorage.setItem(STORAGE_KEYS.CLIENTS, JSON.stringify(clients));
-    } catch (e) {
-      console.error('Storage error:', e);
-    }
+    safeSetItem(STORAGE_KEYS.CLIENTS, JSON.stringify(clients));
   },
 
   getWorkouts(): WorkoutProgram[] {
@@ -371,7 +706,6 @@ export const storage = {
     try {
       const data = localStorage.getItem(STORAGE_KEYS.WORKOUTS);
       if (!data) {
-        localStorage.setItem(STORAGE_KEYS.WORKOUTS, JSON.stringify(INITIAL_WORKOUTS));
         return INITIAL_WORKOUTS;
       }
       const parsed: WorkoutProgram[] = JSON.parse(data);
@@ -396,11 +730,7 @@ export const storage = {
 
   saveWorkouts(workouts: WorkoutProgram[]) {
     if (typeof window === 'undefined') return;
-    try {
-      localStorage.setItem(STORAGE_KEYS.WORKOUTS, JSON.stringify(workouts));
-    } catch (e) {
-      console.error('Storage error:', e);
-    }
+    safeSetItem(STORAGE_KEYS.WORKOUTS, JSON.stringify(workouts));
   },
 
   deleteWorkout(id: string): WorkoutProgram[] {
@@ -415,13 +745,12 @@ export const storage = {
     try {
       const data = localStorage.getItem(STORAGE_KEYS.CALENDAR);
       if (!data) {
-        localStorage.setItem(STORAGE_KEYS.CALENDAR, JSON.stringify(INITIAL_CALENDAR));
         return INITIAL_CALENDAR;
       }
       const parsed: CalendarEvent[] = JSON.parse(data);
       const { events: normalized, changedEvents } = expandLegacyRecurringEvents(parsed);
       if (changedEvents.length > 0) {
-        localStorage.setItem(STORAGE_KEYS.CALENDAR, JSON.stringify(normalized));
+        safeSetItem(STORAGE_KEYS.CALENDAR, JSON.stringify(normalized));
       }
       return normalized;
     } catch {
@@ -431,11 +760,7 @@ export const storage = {
 
   saveCalendarEvents(events: CalendarEvent[]) {
     if (typeof window === 'undefined') return;
-    try {
-      localStorage.setItem(STORAGE_KEYS.CALENDAR, JSON.stringify(events));
-    } catch (e) {
-      console.error('Storage error:', e);
-    }
+    safeSetItem(STORAGE_KEYS.CALENDAR, JSON.stringify(events));
   },
 
   getExerciseHistory(exerciseName: string, clientId?: string): ExerciseHistoricalEntry[] {
@@ -449,11 +774,6 @@ export const storage = {
     try {
       const data = localStorage.getItem(STORAGE_KEYS.HISTORY);
       if (!data) {
-        const seeded: Record<string, ExerciseHistoricalEntry[]> = {};
-        Object.entries(INITIAL_HISTORY).forEach(([ex, entries]) => {
-          seeded[`client-1::${ex}`] = entries;
-        });
-        localStorage.setItem(STORAGE_KEYS.HISTORY, JSON.stringify(seeded));
         if (!clientId || clientId === 'client-1') {
           return INITIAL_HISTORY[exerciseName] || [];
         }
@@ -514,7 +834,7 @@ export const storage = {
       }
 
       historyMap[scopedKey] = updated;
-      localStorage.setItem(STORAGE_KEYS.HISTORY, JSON.stringify(historyMap));
+      safeSetItem(STORAGE_KEYS.HISTORY, JSON.stringify(historyMap));
     } catch (e) {
       console.error('Error recording exercise history:', e);
     }
@@ -773,13 +1093,10 @@ export const storage = {
       const existingData = localStorage.getItem(STORAGE_KEYS.EXERCISE_FINISHED_SNAPSHOTS);
       const list = existingData ? JSON.parse(existingData) : [];
       list.push(newSnapshot);
-      if (list.length > 120) {
-        list.splice(0, list.length - 120);
+      if (list.length > 100) {
+        list.splice(0, list.length - 100);
       }
-      localStorage.setItem(STORAGE_KEYS.EXERCISE_FINISHED_SNAPSHOTS, JSON.stringify(list));
-      if (clientId) {
-        this.persistStudentIndependentSnapshot(clientId, newSnapshot);
-      }
+      safeSetItem(STORAGE_KEYS.EXERCISE_FINISHED_SNAPSHOTS, JSON.stringify(list));
       return newSnapshot;
     } catch (e) {
       console.error('Error recording finished exercise snapshot:', e);
@@ -788,7 +1105,7 @@ export const storage = {
   },
 
   /**
-   * Mescla snapshots recebidos do Firestore com o cache local e atualiza o Data Persist independente de cada aluno.
+   * Mescla snapshots recebidos do Firestore com o cache local (evitando duplicação em massa no localStorage).
    */
   mergeExerciseSnapshots(incoming: ExerciseFinishedSnapshot[]) {
     if (typeof window === 'undefined' || !Array.isArray(incoming)) return;
@@ -797,25 +1114,17 @@ export const storage = {
       const existing: ExerciseFinishedSnapshot[] = existingData ? JSON.parse(existingData) : [];
       const existingIds = new Set(existing.map((s) => s.id));
       const merged = [...existing];
-      const affectedClients = new Set<string>();
       incoming.forEach((item) => {
         if (!existingIds.has(item.id)) {
           merged.push(item);
           existingIds.add(item.id);
         }
-        if (item.clientId) {
-          affectedClients.add(item.clientId);
-        }
       });
       merged.sort((a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime());
-      if (merged.length > 200) {
-        merged.splice(0, merged.length - 200);
+      if (merged.length > 100) {
+        merged.splice(0, merged.length - 100);
       }
-      localStorage.setItem(STORAGE_KEYS.EXERCISE_FINISHED_SNAPSHOTS, JSON.stringify(merged));
-      affectedClients.forEach((cid) => {
-        const clientSnaps = merged.filter((s) => s.clientId === cid);
-        clientSnaps.forEach((snap) => this.persistStudentIndependentSnapshot(cid, snap));
-      });
+      safeSetItem(STORAGE_KEYS.EXERCISE_FINISHED_SNAPSHOTS, JSON.stringify(merged));
     } catch (e) {
       console.error('Error merging exercise snapshots:', e);
     }
@@ -997,7 +1306,7 @@ export const storage = {
       if (!session) {
         localStorage.removeItem(STORAGE_KEYS.ACTIVE_SESSION);
       } else {
-        localStorage.setItem(STORAGE_KEYS.ACTIVE_SESSION, JSON.stringify(session));
+        safeSetItem(STORAGE_KEYS.ACTIVE_SESSION, JSON.stringify(session));
       }
 
       this.saveStudentSessionPersist(session, targetClientId, targetProgramId);
@@ -1035,7 +1344,7 @@ export const storage = {
           storedList = legacyParsed.filter(
             (ex) => ex && (ex.isCustom || ex.isModified)
           );
-          localStorage.setItem(STORAGE_KEYS.EXERCISE_DATABASE, JSON.stringify(storedList));
+          safeSetItem(STORAGE_KEYS.EXERCISE_DATABASE, JSON.stringify(storedList));
         }
       }
 
@@ -1083,7 +1392,7 @@ export const storage = {
       const toPersist = exercises.filter(
         (ex) => ex && (ex.isCustom || ex.isModified)
       );
-      localStorage.setItem(
+      safeSetItem(
         STORAGE_KEYS.EXERCISE_DATABASE,
         JSON.stringify(toPersist)
       );
@@ -1144,7 +1453,7 @@ export const storage = {
         const deletedIds: string[] = deletedRaw ? JSON.parse(deletedRaw) : [];
         if (!deletedIds.includes(exerciseId)) {
           deletedIds.push(exerciseId);
-          localStorage.setItem('ironcoach_deleted_exercise_ids_v3', JSON.stringify(deletedIds));
+          safeSetItem('ironcoach_deleted_exercise_ids_v3', JSON.stringify(deletedIds));
         }
       } catch (e) {
         console.error('Error recording deleted exercise id:', e);
@@ -1180,7 +1489,7 @@ export const storage = {
   saveCustomMethods(methods: CustomWorkoutMethod[]): CustomWorkoutMethod[] {
     if (typeof window === 'undefined') return methods;
     try {
-      localStorage.setItem(STORAGE_KEYS.CUSTOM_METHODS, JSON.stringify(methods));
+      safeSetItem(STORAGE_KEYS.CUSTOM_METHODS, JSON.stringify(methods));
       window.dispatchEvent(new CustomEvent('ironcoach:custom-methods-updated'));
     } catch (e) {
       console.error('Error saving custom methods:', e);
@@ -1271,17 +1580,10 @@ export const storage = {
         ? list.map((w, idx) => (idx === existingIdx ? record : w))
         : [record, ...list];
     if (typeof window !== 'undefined') {
-      try {
-        localStorage.setItem(
-          STORAGE_KEYS.COMPLETED_WORKOUTS,
-          JSON.stringify(updated)
-        );
-        if (record.clientId) {
-          this.persistStudentIndependentCompletedWorkout(record.clientId, record);
-        }
-      } catch (e) {
-        console.error('Error saving completed workout:', e);
-      }
+      safeSetItem(
+        STORAGE_KEYS.COMPLETED_WORKOUTS,
+        JSON.stringify(updated)
+      );
     }
     return updated;
   },
@@ -1326,17 +1628,7 @@ export const storage = {
         (a, b) => new Date(b.completedAt || 0).getTime() - new Date(a.completedAt || 0).getTime()
       );
 
-      localStorage.setItem(STORAGE_KEYS.COMPLETED_WORKOUTS, JSON.stringify(merged));
-
-      // Mirror into per-student independent Data Persist store
-      const affectedClients = new Set<string>();
-      merged.forEach((r) => {
-        if (r.clientId) affectedClients.add(r.clientId);
-      });
-      affectedClients.forEach((cid) => {
-        const studentRecords = merged.filter((r) => r.clientId === cid);
-        this.persistStudentIndependentCompletedWorkoutList(cid, studentRecords);
-      });
+      safeSetItem(STORAGE_KEYS.COMPLETED_WORKOUTS, JSON.stringify(merged));
 
       return merged;
     } catch (e) {
@@ -1751,21 +2043,12 @@ export const storage = {
 
   deleteCompletedWorkout(workoutId: string): CompletedWorkoutRecord[] {
     const list = this.getCompletedWorkouts();
-    const target = list.find((w) => w.id === workoutId);
     const updated = list.filter((w) => w.id !== workoutId);
     if (typeof window !== 'undefined') {
-      try {
-        localStorage.setItem(
-          STORAGE_KEYS.COMPLETED_WORKOUTS,
-          JSON.stringify(updated)
-        );
-        if (target?.clientId) {
-          const clientRemaining = updated.filter((w) => w.clientId === target.clientId);
-          this.persistStudentIndependentCompletedWorkoutList(target.clientId, clientRemaining);
-        }
-      } catch (e) {
-        console.error('Error deleting completed workout:', e);
-      }
+      safeSetItem(
+        STORAGE_KEYS.COMPLETED_WORKOUTS,
+        JSON.stringify(updated)
+      );
     }
     return updated;
   },
@@ -1790,7 +2073,7 @@ export const storage = {
       };
 
       allComments.push(newRecord);
-      localStorage.setItem(STORAGE_KEYS.EXERCISE_COMMENTS, JSON.stringify(allComments));
+      safeSetItem(STORAGE_KEYS.EXERCISE_COMMENTS, JSON.stringify(allComments));
       window.dispatchEvent(new Event('ironcoach:data-synced'));
     } catch (e) {
       console.error('Error saving exercise comment:', e);
@@ -1832,11 +2115,7 @@ export const storage = {
 
   saveDietPlans(plans: ClientDietPlan[]) {
     if (typeof window === 'undefined') return;
-    try {
-      localStorage.setItem(STORAGE_KEYS.DIET_PLANS, JSON.stringify(plans));
-    } catch (e) {
-      console.error('Error saving diet plans:', e);
-    }
+    safeSetItem(STORAGE_KEYS.DIET_PLANS, JSON.stringify(plans));
   },
 
   getClientDietPlan(clientId: string): ClientDietPlan | null {
@@ -1868,13 +2147,69 @@ export const storage = {
     return plans;
   },
 
+  // ============================================================================
+  // AVALIAÇÃO FÍSICA (JACKSON & POLLOCK + CIRCUNFERÊNCIAS CORPORAIS)
+  // ============================================================================
+  getPhysicalAssessments(): PhysicalAssessment[] {
+    if (typeof window === 'undefined') return [];
+    try {
+      const raw = localStorage.getItem(STORAGE_KEYS.PHYSICAL_ASSESSMENTS);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw) as PhysicalAssessment[];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch (e) {
+      console.error('Error reading physical assessments:', e);
+      return [];
+    }
+  },
+
+  savePhysicalAssessments(assessments: PhysicalAssessment[]) {
+    if (typeof window === 'undefined') return;
+    safeSetItem(STORAGE_KEYS.PHYSICAL_ASSESSMENTS, JSON.stringify(assessments));
+  },
+
+  getClientPhysicalAssessments(clientId: string): PhysicalAssessment[] {
+    return this.getPhysicalAssessments()
+      .filter((a) => a.clientId === clientId)
+      .sort((a, b) => {
+        const dateCmp = (b.date || '').localeCompare(a.date || '');
+        if (dateCmp !== 0) return dateCmp;
+        return (b.updatedAt || b.createdAt || '').localeCompare(
+          a.updatedAt || a.createdAt || ''
+        );
+      });
+  },
+
+  savePhysicalAssessment(assessment: PhysicalAssessment): PhysicalAssessment[] {
+    const all = this.getPhysicalAssessments();
+    const idx = all.findIndex((a) => a.id === assessment.id);
+    const updatedItem: PhysicalAssessment = {
+      ...assessment,
+      updatedAt: new Date().toISOString(),
+    };
+    let nextList: PhysicalAssessment[];
+    if (idx >= 0) {
+      nextList = [...all];
+      nextList[idx] = updatedItem;
+    } else {
+      nextList = [updatedItem, ...all];
+    }
+    this.savePhysicalAssessments(nextList);
+    return nextList;
+  },
+
+  deletePhysicalAssessment(assessmentId: string): PhysicalAssessment[] {
+    const nextList = this.getPhysicalAssessments().filter((a) => a.id !== assessmentId);
+    this.savePhysicalAssessments(nextList);
+    return nextList;
+  },
+
   getNutritionLibrary(): NutritionProfessionalLibrary {
     const defaults = getInitialProfessionalLibrary();
     if (typeof window === 'undefined') return defaults;
     try {
       const raw = localStorage.getItem(STORAGE_KEYS.NUTRITION_LIBRARY);
       if (!raw) {
-        localStorage.setItem(STORAGE_KEYS.NUTRITION_LIBRARY, JSON.stringify(defaults));
         return defaults;
       }
       const parsed = JSON.parse(raw) as Partial<NutritionProfessionalLibrary>;
@@ -1901,15 +2236,11 @@ export const storage = {
 
   saveNutritionLibrary(library: NutritionProfessionalLibrary) {
     if (typeof window === 'undefined') return;
-    try {
-      const updated: NutritionProfessionalLibrary = {
-        ...library,
-        updatedAt: new Date().toISOString(),
-      };
-      localStorage.setItem(STORAGE_KEYS.NUTRITION_LIBRARY, JSON.stringify(updated));
-    } catch (e) {
-      console.error('Error saving nutrition library:', e);
-    }
+    const updated: NutritionProfessionalLibrary = {
+      ...library,
+      updatedAt: new Date().toISOString(),
+    };
+    safeSetItem(STORAGE_KEYS.NUTRITION_LIBRARY, JSON.stringify(updated));
   },
 
   // ============================================================================
@@ -1928,11 +2259,7 @@ export const storage = {
 
   saveStudentProgressPersistMap(map: Record<string, StudentIndependentProgressPersist>) {
     if (typeof window === 'undefined') return;
-    try {
-      localStorage.setItem(STORAGE_KEYS.STUDENT_PROGRESS_PERSIST, JSON.stringify(map));
-    } catch (e) {
-      console.error('Error saving student independent progress map:', e);
-    }
+    safeSetItem(STORAGE_KEYS.STUDENT_PROGRESS_PERSIST, JSON.stringify(map));
   },
 
   ensureStudentProgressBucket(
@@ -1961,41 +2288,37 @@ export const storage = {
     try {
       const targetClientId = clientId || session?.clientId;
       const targetProgramId = programId || session?.programId;
+      if (!targetClientId) return;
 
       const rawMap = localStorage.getItem(STORAGE_KEYS.STUDENT_SESSIONS_PERSIST);
       const sessionsMap: Record<string, ActiveWorkoutSession> = rawMap
         ? JSON.parse(rawMap)
         : {};
 
-      if (session && targetClientId) {
-        sessionsMap[`${targetClientId}::latest`] = session;
-        if (targetProgramId) {
-          sessionsMap[`${targetClientId}::${targetProgramId}`] = session;
+      const primaryKey = targetProgramId
+        ? `${targetClientId}::${targetProgramId}`
+        : `${targetClientId}::latest`;
+
+      if (session) {
+        sessionsMap[primaryKey] = session;
+        // Remove chave duplicada '::latest' quando já temos a chave específica do programa
+        if (targetProgramId && sessionsMap[`${targetClientId}::latest`]) {
+          delete sessionsMap[`${targetClientId}::latest`];
         }
-      } else if (!session && targetClientId) {
+      } else {
         delete sessionsMap[`${targetClientId}::latest`];
         if (targetProgramId) {
           delete sessionsMap[`${targetClientId}::${targetProgramId}`];
         }
       }
-      localStorage.setItem(
-        STORAGE_KEYS.STUDENT_SESSIONS_PERSIST,
-        JSON.stringify(sessionsMap)
-      );
 
-      if (targetClientId) {
-        const progressMap = this.getStudentProgressPersistMap();
-        const bucket = this.ensureStudentProgressBucket(progressMap, targetClientId);
-        bucket.activeSession = session;
-        if (targetProgramId) {
-          if (session) {
-            bucket.sessionsByProgram[targetProgramId] = session;
-          } else {
-            delete bucket.sessionsByProgram[targetProgramId];
-          }
-        }
-        bucket.updatedAt = new Date().toISOString();
-        this.saveStudentProgressPersistMap(progressMap);
+      if (Object.keys(sessionsMap).length === 0) {
+        localStorage.removeItem(STORAGE_KEYS.STUDENT_SESSIONS_PERSIST);
+      } else {
+        safeSetItem(
+          STORAGE_KEYS.STUDENT_SESSIONS_PERSIST,
+          JSON.stringify(sessionsMap)
+        );
       }
     } catch (e) {
       console.error('Error saving student session persist:', e);
@@ -2020,6 +2343,14 @@ export const storage = {
         const latest = sessionsMap[`${clientId}::latest`];
         if (!programId || latest.programId === programId) {
           return latest;
+        }
+      }
+      if (clientId && !programId) {
+        const matchingKey = Object.keys(sessionsMap).find((k) =>
+          k.startsWith(`${clientId}::`)
+        );
+        if (matchingKey && sessionsMap[matchingKey]) {
+          return sessionsMap[matchingKey];
         }
       }
 
@@ -2230,6 +2561,86 @@ export const storage = {
     }
   },
 
+  mergeDietPlans(incoming: ClientDietPlan[]): ClientDietPlan[] {
+    if (typeof window === 'undefined') return incoming;
+    try {
+      const pendingOps = this.getPendingOperations();
+      const deletedIds = new Set(
+        pendingOps
+          .filter((op) => op.type === 'DELETE_DIET_PLAN')
+          .map((op) => op.entityId)
+      );
+      const pendingUpserts = new Map<string, ClientDietPlan>();
+      pendingOps
+        .filter((op) => op.type === 'UPSERT_DIET_PLAN')
+        .forEach((op) => {
+          const plan = op.payload as ClientDietPlan;
+          if (plan && plan.id) {
+            pendingUpserts.set(plan.id, plan);
+          }
+        });
+
+      const byId = new Map<string, ClientDietPlan>();
+      incoming.forEach((p) => {
+        if (p && p.id && !deletedIds.has(p.id)) {
+          byId.set(p.id, pendingUpserts.get(p.id) || p);
+        }
+      });
+      pendingUpserts.forEach((p, id) => {
+        if (!deletedIds.has(id)) {
+          byId.set(id, p);
+        }
+      });
+
+      const merged = Array.from(byId.values());
+      this.saveDietPlans(merged);
+      return merged;
+    } catch (e) {
+      console.error('Error merging diet plans:', e);
+      return incoming;
+    }
+  },
+
+  mergePhysicalAssessments(incoming: PhysicalAssessment[]): PhysicalAssessment[] {
+    if (typeof window === 'undefined') return incoming;
+    try {
+      const pendingOps = this.getPendingOperations();
+      const deletedIds = new Set(
+        pendingOps
+          .filter((op) => op.type === 'DELETE_PHYSICAL_ASSESSMENT')
+          .map((op) => op.entityId)
+      );
+      const pendingUpserts = new Map<string, PhysicalAssessment>();
+      pendingOps
+        .filter((op) => op.type === 'UPSERT_PHYSICAL_ASSESSMENT')
+        .forEach((op) => {
+          const assessment = op.payload as PhysicalAssessment;
+          if (assessment && assessment.id) {
+            pendingUpserts.set(assessment.id, assessment);
+          }
+        });
+
+      const byId = new Map<string, PhysicalAssessment>();
+      incoming.forEach((a) => {
+        if (a && a.id && !deletedIds.has(a.id)) {
+          byId.set(a.id, pendingUpserts.get(a.id) || a);
+        }
+      });
+      pendingUpserts.forEach((a, id) => {
+        if (!deletedIds.has(id)) {
+          byId.set(id, a);
+        }
+      });
+
+      const merged = Array.from(byId.values());
+      this.savePhysicalAssessments(merged);
+      return merged;
+    } catch (e) {
+      console.error('Error merging physical assessments:', e);
+      return incoming;
+    }
+  },
+
   // ============================================================================
   // OFFLINE PENDING OPERATIONS QUEUE
   // ============================================================================
@@ -2248,7 +2659,7 @@ export const storage = {
   savePendingOperations(ops: PendingSyncOperation[]) {
     if (typeof window === 'undefined') return;
     try {
-      localStorage.setItem(STORAGE_KEYS.PENDING_SYNC_QUEUE, JSON.stringify(ops));
+      safeSetItem(STORAGE_KEYS.PENDING_SYNC_QUEUE, JSON.stringify(ops));
       window.dispatchEvent(
         new CustomEvent('ironcoach:sync-queue-updated', {
           detail: { count: ops.length, operations: ops },
@@ -2276,6 +2687,7 @@ export const storage = {
       DELETE_COMPLETED_WORKOUT: 'UPSERT_COMPLETED_WORKOUT',
       DELETE_CUSTOM_EXERCISE: 'UPSERT_CUSTOM_EXERCISE',
       DELETE_DIET_PLAN: 'UPSERT_DIET_PLAN',
+      DELETE_PHYSICAL_ASSESSMENT: 'UPSERT_PHYSICAL_ASSESSMENT',
     };
 
     const upsertCounterpartMap: Partial<Record<PendingSyncOperationType, PendingSyncOperationType>> = {
@@ -2285,6 +2697,7 @@ export const storage = {
       UPSERT_COMPLETED_WORKOUT: 'DELETE_COMPLETED_WORKOUT',
       UPSERT_CUSTOM_EXERCISE: 'DELETE_CUSTOM_EXERCISE',
       UPSERT_DIET_PLAN: 'DELETE_DIET_PLAN',
+      UPSERT_PHYSICAL_ASSESSMENT: 'DELETE_PHYSICAL_ASSESSMENT',
     };
 
     let filteredQueue = [...queue];

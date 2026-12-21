@@ -30,6 +30,8 @@ import {
   loginWithGoogle,
   resetPassword,
   loginExclusiveStudent,
+  checkIsLinkedStudentAccount,
+  logoutUser,
   getFirebaseAuthErrorMessage,
 } from '@/lib/firebase';
 import { storage } from '@/lib/storage';
@@ -162,24 +164,42 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
         setTimeout(() => {
           onSuccess?.(user, 'student', studentSession);
           onClose?.();
-        }, 650);
+        }, 500);
       } else {
-        const user = await loginWithEmail(cleanEmail, password);
+        // Impedir que um aluno acesse a aba "Sou Treinador" usando seu e-mail de aluno
+        const linkedStudent = await checkIsLinkedStudentAccount(cleanEmail);
+        if (linkedStudent) {
+          setErrorCode('auth/student-account-on-trainer-tab');
+          setErrorMessage(
+            'Este e-mail pertence a uma conta de Aluno. Para acessar seus treinos, dieta e avaliações, utilize a aba "Sou Aluno".'
+          );
+          return;
+        }
+
         storage.saveStudentSession(null);
         storage.saveAppRole('trainer');
+        const user = await loginWithEmail(cleanEmail, password);
         setSuccessMessage(
           `Bem-vindo de volta${user.displayName ? `, ${user.displayName}` : ''}! Sincronizando dados do treinador...`
         );
         setTimeout(() => {
           onSuccess?.(user, 'trainer', null);
           onClose?.();
-        }, 650);
+        }, 500);
       }
     } catch (err: unknown) {
       const code = (err as { code?: string })?.code || '';
       setErrorCode(code);
-      if (selectedRole === 'student' && err instanceof Error && !code.startsWith('auth/')) {
+      if (
+        selectedRole === 'student' &&
+        err instanceof Error &&
+        (!code.startsWith('auth/') || code === 'auth/student-password-mismatch')
+      ) {
         setErrorMessage(err.message);
+      } else if (selectedRole === 'student' && code === 'auth/operation-not-allowed') {
+        setErrorMessage(
+          'O login por E-mail/Senha ainda não foi ativado pelo administrador no Firebase Console. Peça ao seu treinador para ativar o provedor E-mail/Senha.'
+        );
       } else {
         const friendlyMsg = getFirebaseAuthErrorMessage(err);
         setErrorMessage(friendlyMsg);
@@ -226,14 +246,23 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
 
     setIsLoading(true);
     try {
-      const user = await registerWithEmail(cleanEmail, password, cleanName);
+      const linkedStudent = await checkIsLinkedStudentAccount(cleanEmail);
+      if (linkedStudent) {
+        setErrorCode('auth/student-account-on-trainer-tab');
+        setErrorMessage(
+          'Este e-mail já está cadastrado como Aluno por um treinador. Selecione a opção "Sou Aluno" para entrar no Portal do Aluno.'
+        );
+        return;
+      }
+
       storage.saveStudentSession(null);
       storage.saveAppRole('trainer');
+      const user = await registerWithEmail(cleanEmail, password, cleanName);
       setSuccessMessage('Conta de Treinador criada com sucesso! Sincronização em nuvem ativada.');
       setTimeout(() => {
         onSuccess?.(user, 'trainer', null);
         onClose?.();
-      }, 900);
+      }, 700);
     } catch (err: unknown) {
       const code = (err as { code?: string })?.code || '';
       setErrorCode(code);
@@ -284,15 +313,29 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
     setSuccessMessage(null);
     setIsGoogleLoading(true);
     try {
+      if (typeof window !== 'undefined') {
+        sessionStorage.setItem('ironcoach_pending_trainer_google_check', '1');
+      }
+      storage.saveStudentSession(null);
+      storage.saveAppRole('trainer');
       const user = await loginWithGoogle();
       if (user) {
-        storage.saveStudentSession(null);
-        storage.saveAppRole('trainer');
+        if (user.email) {
+          const linkedStudent = await checkIsLinkedStudentAccount(user.email, user.uid);
+          if (linkedStudent) {
+            await logoutUser().catch(() => {});
+            setErrorCode('auth/student-account-on-trainer-tab');
+            setErrorMessage(
+              'Este e-mail pertence a uma conta de Aluno. Utilize a aba "Sou Aluno" com o e-mail e a senha fornecidos pelo seu treinador.'
+            );
+            return;
+          }
+        }
         setSuccessMessage(`Conectado como Treinador: ${user.displayName || user.email}!`);
         setTimeout(() => {
           onSuccess?.(user, 'trainer', null);
           onClose?.();
-        }, 600);
+        }, 500);
       }
     } catch (err: unknown) {
       const code = (err as { code?: string })?.code || '';
@@ -300,6 +343,9 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
       const friendlyMsg = getFirebaseAuthErrorMessage(err);
       setErrorMessage(friendlyMsg);
     } finally {
+      if (typeof window !== 'undefined') {
+        sessionStorage.removeItem('ironcoach_pending_trainer_google_check');
+      }
       setIsGoogleLoading(false);
     }
   };
@@ -485,6 +531,53 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                 </div>
               </div>
 
+              {/* Botão de resolução rápida para Aluno tentando entrar na aba Treinador */}
+              {errorCode === 'auth/student-account-on-trainer-tab' && (
+                <div className="pt-2 border-t border-slate-800 flex items-center justify-between gap-2">
+                  <span className="text-[11px] text-rose-300">Acessar como aluno agora?</span>
+                  <button
+                    type="button"
+                    onClick={() => handleSelectAccessRole('student')}
+                    className="px-3 py-1.5 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white font-bold text-xs flex items-center gap-1.5 transition active:scale-95 cursor-pointer"
+                  >
+                    <GraduationCap className="w-3.5 h-3.5" />
+                    <span>Ir para Sou Aluno</span>
+                  </button>
+                </div>
+              )}
+
+              {/* Botão de resolução rápida para divergência de senha do aluno no Firebase Auth */}
+              {selectedRole === 'student' && errorCode === 'auth/student-password-mismatch' && (
+                <div className="pt-2 border-t border-slate-800 flex items-center justify-between gap-2">
+                  <span className="text-[11px] text-rose-300">Redefinir senha do seu e-mail:</span>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const clean = email.trim();
+                      if (!clean) return;
+                      setIsLoading(true);
+                      try {
+                        await resetPassword(clean);
+                        setErrorMessage(null);
+                        setErrorCode(null);
+                        setSuccessMessage(
+                          `Enviamos um link de redefinição de senha para "${clean}". Após definir a nova senha, peça ao treinador para mantê-la igual no seu cadastro.`
+                        );
+                      } catch (resetErr) {
+                        setErrorMessage(getFirebaseAuthErrorMessage(resetErr));
+                      } finally {
+                        setIsLoading(false);
+                      }
+                    }}
+                    disabled={isLoading}
+                    className="px-3 py-1.5 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white font-bold text-xs flex items-center gap-1.5 transition active:scale-95 cursor-pointer disabled:opacity-50"
+                  >
+                    <KeyRound className="w-3.5 h-3.5" />
+                    <span>Enviar link</span>
+                  </button>
+                </div>
+              )}
+
               {/* Botão de resolução rápida para E-mail já existente */}
               {selectedRole === 'trainer' && errorCode === 'auth/email-already-in-use' && (
                 <div className="pt-2 border-t border-slate-800 flex items-center justify-between gap-2">
@@ -492,7 +585,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                   <button
                     type="button"
                     onClick={() => handleSwitchTab('login')}
-                    className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center gap-1.5 transition  active:scale-95"
+                    className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center gap-1.5 transition active:scale-95"
                   >
                     <LogIn className="w-3.5 h-3.5" />
                     <span>Ir para Login</span>

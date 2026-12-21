@@ -9,6 +9,7 @@ import {
   Flame,
   Dumbbell,
   Utensils,
+  Ruler,
   TrendingUp,
 } from 'lucide-react';
 import { motion } from 'motion/react';
@@ -85,8 +86,14 @@ export const BottomNav: React.FC<BottomNavProps> = ({
       accentColor: 'text-cyan-400',
     },
     {
+      id: 'minha-avaliacao',
+      label: 'Avaliação',
+      icon: Ruler,
+      accentColor: 'text-purple-400',
+    },
+    {
       id: 'meu-progresso',
-      label: 'Meu Progresso',
+      label: 'Progresso',
       icon: TrendingUp,
       accentColor: 'text-amber-400',
     },
@@ -98,12 +105,10 @@ export const BottomNav: React.FC<BottomNavProps> = ({
   return (
     <nav
       aria-label="Navegação principal"
-      className="BottomNav fixed bottom-0 left-0 right-0 z-40 w-full bg-slate-950/95 backdrop-blur-xl border-t border-slate-800 )] pl-[max(0.5rem,var(--sal))] pr-[max(0.5rem,var(--sar))] sm:pl-[max(1.5rem,var(--sal))] sm:pr-[max(1.5rem,var(--sar))] lg:pl-[max(2.5rem,var(--sal))] lg:pr-[max(2.5rem,var(--sar))] pt-2 pb-[calc(max(var(--sab),env(safe-area-inset-bottom,0px))+0.5rem)] transition-all"
+      className="BottomNav fixed bottom-0 left-0 right-0 z-40 w-full bg-slate-950/95 backdrop-blur-xl border-t border-slate-800 pl-[max(0.5rem,var(--sal))] pr-[max(0.5rem,var(--sar))] sm:pl-[max(1.5rem,var(--sal))] sm:pr-[max(1.5rem,var(--sar))] lg:pl-[max(2.5rem,var(--sal))] lg:pr-[max(2.5rem,var(--sar))] pt-2 pb-[calc(max(var(--sab),env(safe-area-inset-bottom,0px))+0.5rem)] transition-all"
     >
       <div
-        className={`max-w-6xl mx-auto grid items-stretch ${
-          isStudent ? 'grid-cols-3' : 'grid-cols-4'
-        } gap-1.5 sm:gap-2 lg:gap-3`}
+        className="max-w-6xl mx-auto grid items-stretch grid-cols-4 gap-1.5 sm:gap-2 lg:gap-3"
       >
         {items.map((item) => {
           const Icon = item.icon;
@@ -145,8 +150,8 @@ export const BottomNav: React.FC<BottomNavProps> = ({
                   transition={{ type: 'spring', stiffness: 480, damping: 32 }}
                   className={`absolute top-1 sm:top-1.5 left-1/2 -translate-x-1/2 w-7 sm:w-10 h-1 rounded-full z-10 ${
                     isStudent
-                      ? 'bg-cyan-400 )]'
-                      : 'bg-emerald-400 )]'
+                      ? 'bg-cyan-400'
+                      : 'bg-emerald-400'
                   }`}
                 />
               )}

@@ -353,7 +353,11 @@ export type MainNavSection = 'cliente' | 'agenda' | 'criar-treino' | 'execucao';
 
 export type AppUserRole = 'trainer' | 'student';
 
-export type StudentNavSection = 'meu-treino' | 'minha-dieta' | 'meu-progresso';
+export type StudentNavSection =
+  | 'meu-treino'
+  | 'minha-dieta'
+  | 'minha-avaliacao'
+  | 'meu-progresso';
 
 export interface CompletedSubSetRecord {
   subSetNumber: number;
@@ -717,6 +721,69 @@ export interface ClientDietPlan {
   updatedAt: string;
 }
 
+export type SkinfoldProtocol = 'jp3' | 'jp7';
+
+export interface SkinfoldMeasurements {
+  chest?: number; // Peitoral / Torácica (mm)
+  midaxillary?: number; // Axilar Média (mm)
+  triceps?: number; // Tricipital (mm)
+  subscapular?: number; // Subescapular (mm)
+  abdomen?: number; // Abdominal (mm)
+  suprailiac?: number; // Suprailíaca (mm)
+  thigh?: number; // Coxa (mm)
+}
+
+export interface BodyCircumferences {
+  // Tronco (cm)
+  neck?: number; // Pescoço
+  shoulders?: number; // Ombros
+  chest?: number; // Tórax / Peitoral
+  waist?: number; // Cintura
+  abdomen?: number; // Abdômen
+  hip?: number; // Quadril
+  // Membros Bilaterais Direito / Esquerdo (cm)
+  armRelaxedRight?: number;
+  armRelaxedLeft?: number;
+  armFlexedRight?: number;
+  armFlexedLeft?: number;
+  forearmRight?: number;
+  forearmLeft?: number;
+  thighRight?: number;
+  thighLeft?: number;
+  calfRight?: number;
+  calfLeft?: number;
+}
+
+export interface PhysicalAssessmentResults {
+  skinfoldSumMm: number | null;
+  bodyDensity: number | null;
+  bodyFatPercent: number | null;
+  bodyFatClassification: string | null;
+  fatMassKg: number | null;
+  leanMassKg: number | null;
+  bmi: number | null;
+  bmiCategory: string | null;
+  whr: number | null; // Relação Cintura-Quadril (RCQ)
+  whrRisk: string | null;
+}
+
+export interface PhysicalAssessment {
+  id: string;
+  clientId: string;
+  date: string; // YYYY-MM-DD
+  protocol: SkinfoldProtocol;
+  weightKg: number;
+  heightCm: number;
+  ageYears: number;
+  gender: Gender;
+  skinfolds: SkinfoldMeasurements;
+  circumferences: BodyCircumferences;
+  results: PhysicalAssessmentResults;
+  notes?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export type DevicePreviewMode = 'none' | 'notch' | 'dynamic-island' | 'tablet';
 
 export type PendingSyncOperationType =
@@ -734,6 +801,8 @@ export type PendingSyncOperationType =
   | 'DELETE_CUSTOM_EXERCISE'
   | 'UPSERT_DIET_PLAN'
   | 'DELETE_DIET_PLAN'
+  | 'UPSERT_PHYSICAL_ASSESSMENT'
+  | 'DELETE_PHYSICAL_ASSESSMENT'
   | 'UPSERT_TRAINER_PROFILE'
   | 'UPSERT_NUTRITION_LIBRARY';
 
