@@ -34,6 +34,8 @@ import { storage } from '@/lib/storage';
 import { cloudSync } from '@/lib/firebase';
 import { getLocalDateIso } from '@/lib/utils';
 import { DynamicSubstitutionModal } from './DynamicSubstitutionModal';
+import { RecipeCatalogBrowser } from './RecipeCatalogBrowser';
+import { CalculatedCatalogRecipe } from '@/lib/recipeCatalogEngine';
 import {
   Activity,
   ArrowLeft,
@@ -106,7 +108,7 @@ export const ClientNutritionWorkspace: React.FC<ClientNutritionWorkspaceProps> =
 
   // Add Item Inline Drawer State per Meal
   const [addingItemToMealId, setAddingItemToMealId] = useState<string | null>(null);
-  const [addItemMode, setAddItemMode] = useState<'food' | 'recipe'>('food');
+  const [addItemMode, setAddItemMode] = useState<'food' | 'recipe' | 'catalog'>('food');
   const [foodSearch, setFoodSearch] = useState<string>('');
   const [selectedFoodCategory, setSelectedFoodCategory] = useState<string>('Todas');
   const [selectedFoodId, setSelectedFoodId] = useState<string>('');
@@ -568,6 +570,53 @@ export const ClientNutritionWorkspace: React.FC<ClientNutritionWorkspaceProps> =
     setAddingItemToMealId(null);
   };
 
+  // Insert Recipe from 8,183-Recipe Catalog into a Meal
+  const handleInsertCatalogRecipeToMeal = (
+    mealId: string,
+    calc: CalculatedCatalogRecipe,
+    portionsToInsert: number,
+    customRecipeServings: number
+  ) => {
+    const cleanPortions = Math.max(0.25, Math.min(10, portionsToInsert || 1));
+    const cleanServings = Math.max(1, Math.min(30, customRecipeServings || calc.estimatedServings));
+    const servingWeightG = Math.max(25, Math.round(calc.totalWeightG / cleanServings));
+    const nutrientsPerServing = scaleNutrients(calc.nutrientsTotal, 100 / cleanServings);
+    const grams = Math.round(cleanPortions * servingWeightG);
+    const nutrients = scaleNutrients(nutrientsPerServing, cleanPortions * 100);
+
+    const newItem: DietMealItem = {
+      id: `item-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      sourceType: 'recipe',
+      sourceId: `catalog:${calc.id}`,
+      name: calc.title,
+      category: calc.category,
+      measureId: 'porcao-receita',
+      measureLabel: `Porção (${servingWeightG}g)`,
+      quantity: cleanPortions,
+      gramsEquivalent: grams,
+      nutrients,
+      recipeSnapshot: {
+        prepTimeMinutes: calc.estimatedPrepMinutes,
+        servingWeightG,
+        servings: cleanServings,
+        ingredients: calc.parsedIngredients.map((ing) => ing.originalText),
+        instructions: calc.steps,
+      },
+      substitutions: [],
+    };
+
+    updateActiveSchedule((sched) => ({
+      ...sched,
+      meals: sched.meals.map((m) =>
+        m.id === mealId ? { ...m, items: [...m.items, newItem] } : m
+      ),
+    }));
+
+    setAddingItemToMealId(null);
+    setSaveToast(`Receita "${calc.title}" adicionada à refeição!`);
+    setTimeout(() => setSaveToast(null), 2600);
+  };
+
   // Update Item Quantity or Measure inline
   const handleUpdateMealItemQuantityOrMeasure = (
     mealId: string,
@@ -579,10 +628,19 @@ export const ClientNutritionWorkspace: React.FC<ClientNutritionWorkspaceProps> =
 
     if (item.sourceType === 'recipe') {
       const matchedRecipe = library.recipes.find((r) => r.id === item.sourceId);
-      const baseWeight = matchedRecipe?.servingWeightG || 180;
-      const basePerServing = matchedRecipe?.nutrientsPerServing || item.nutrients;
-      const newGrams = Math.round(cleanQty * baseWeight);
-      const newNutrients = scaleNutrients(basePerServing, cleanQty * 100);
+      let newGrams: number;
+      let newNutrients: NutrientProfile;
+
+      if (matchedRecipe) {
+        const baseWeight = matchedRecipe.servingWeightG || 180;
+        newGrams = Math.round(cleanQty * baseWeight);
+        newNutrients = scaleNutrients(matchedRecipe.nutrientsPerServing, cleanQty * 100);
+      } else {
+        // Receita vinda do Catálogo (8.183) ou removida da biblioteca: escala proporcionalmente
+        const ratio = cleanQty / (item.quantity || 1);
+        newGrams = Math.max(1, Math.round(item.gramsEquivalent * ratio));
+        newNutrients = scaleNutrients(item.nutrients, ratio * 100);
+      }
 
       updateActiveSchedule((sched) => ({
         ...sched,
@@ -1457,15 +1515,15 @@ export const ClientNutritionWorkspace: React.FC<ClientNutritionWorkspaceProps> =
                   {/* Gaveta de Adição de Alimento (g, ml, L, Medidas Caseiras POF) ou Receita */}
                   {isAddingHere && (
                     <div className="p-4 bg-slate-950 border-b border-slate-800 space-y-3">
-                      <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-2">
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <div className="flex items-center gap-2 flex-wrap">
                           <button
                             type="button"
                             onClick={() => setAddItemMode('food')}
-                            className={`px-3 py-1.5 rounded-xl text-xs font-bold cursor-pointer ${
+                            className={`min-h-[40px] px-3 py-1.5 rounded-xl text-xs font-bold cursor-pointer whitespace-nowrap shrink-0 tabular-nums transition ${
                               addItemMode === 'food'
                                 ? 'bg-emerald-600 text-white'
-                                : 'bg-slate-900 text-slate-400 border border-slate-800'
+                                : 'bg-slate-900 text-slate-400 border border-slate-800 hover:text-white'
                             }`}
                           >
                             Alimentos TACO + Custom ({isLoadingFoods ? 'Carregando...' : allFoods.length})
@@ -1473,20 +1531,32 @@ export const ClientNutritionWorkspace: React.FC<ClientNutritionWorkspaceProps> =
                           <button
                             type="button"
                             onClick={() => setAddItemMode('recipe')}
-                            className={`px-3 py-1.5 rounded-xl text-xs font-bold cursor-pointer ${
+                            className={`min-h-[40px] px-3 py-1.5 rounded-xl text-xs font-bold cursor-pointer whitespace-nowrap shrink-0 tabular-nums transition ${
                               addItemMode === 'recipe'
                                 ? 'bg-emerald-600 text-white'
-                                : 'bg-slate-900 text-slate-400 border border-slate-800'
+                                : 'bg-slate-900 text-slate-400 border border-slate-800 hover:text-white'
                             }`}
                           >
-                            Receitas Categorizadas ({library.recipes.length})
+                            Minhas Receitas ({library.recipes.length})
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setAddItemMode('catalog')}
+                            className={`min-h-[40px] px-3 py-1.5 rounded-xl text-xs font-bold cursor-pointer whitespace-nowrap shrink-0 tabular-nums flex items-center gap-1.5 transition ${
+                              addItemMode === 'catalog'
+                                ? 'bg-emerald-600 text-white'
+                                : 'bg-slate-900 text-slate-400 border border-slate-800 hover:text-white'
+                            }`}
+                          >
+                            <BookOpen className="w-3.5 h-3.5 shrink-0" />
+                            <span>Catálogo de Receitas (8.183)</span>
                           </button>
                         </div>
 
                         <button
                           type="button"
                           onClick={() => setAddingItemToMealId(null)}
-                          className="text-xs text-slate-400 hover:text-white cursor-pointer"
+                          className="min-h-[40px] px-2.5 text-xs text-slate-400 hover:text-white cursor-pointer whitespace-nowrap shrink-0"
                         >
                           Fechar
                         </button>
@@ -1662,7 +1732,7 @@ export const ClientNutritionWorkspace: React.FC<ClientNutritionWorkspaceProps> =
                             </div>
                           )}
                         </div>
-                      ) : (
+                      ) : addItemMode === 'recipe' ? (
                         <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
                           <div className="sm:col-span-8">
                             <label className="block text-[11px] font-bold text-slate-300 mb-1">
@@ -1706,6 +1776,21 @@ export const ClientNutritionWorkspace: React.FC<ClientNutritionWorkspaceProps> =
                             </button>
                           </div>
                         </div>
+                      ) : (
+                        <RecipeCatalogBrowser
+                          mode="diet_picker"
+                          allFoods={allFoods}
+                          mealName={meal.name}
+                          existingPersonalRecipeNames={library.recipes.map((r) => r.name)}
+                          onSelectForMeal={(calc, portions, recipeServings) =>
+                            handleInsertCatalogRecipeToMeal(
+                              meal.id,
+                              calc,
+                              portions,
+                              recipeServings
+                            )
+                          }
+                        />
                       )}
                     </div>
                   )}

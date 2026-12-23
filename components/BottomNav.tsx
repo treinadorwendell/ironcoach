@@ -105,7 +105,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({
   return (
     <nav
       aria-label="Navegação principal"
-      className="BottomNav fixed bottom-0 left-0 right-0 z-40 w-full bg-slate-950/95 backdrop-blur-xl border-t border-slate-800 pl-[max(0.5rem,var(--sal))] pr-[max(0.5rem,var(--sar))] sm:pl-[max(1.5rem,var(--sal))] sm:pr-[max(1.5rem,var(--sar))] lg:pl-[max(2.5rem,var(--sal))] lg:pr-[max(2.5rem,var(--sar))] pt-2 pb-[calc(max(var(--sab),env(safe-area-inset-bottom,0px))+0.5rem)] transition-all"
+      className="BottomNav relative shrink-0 z-40 w-full bg-slate-950/95 backdrop-blur-xl border-t border-slate-800 pl-[max(0.5rem,var(--sal))] pr-[max(0.5rem,var(--sar))] sm:pl-[max(1.5rem,var(--sal))] sm:pr-[max(1.5rem,var(--sar))] lg:pl-[max(2.5rem,var(--sal))] lg:pr-[max(2.5rem,var(--sar))] pt-2 pb-[calc(var(--sab)+0.5rem)]"
     >
       <div
         className="max-w-6xl mx-auto grid items-stretch grid-cols-4 gap-1.5 sm:gap-2 lg:gap-3"
@@ -128,7 +128,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({
                 }
               }}
               whileTap={{ scale: 0.94 }}
-              className={`relative flex flex-col sm:flex-row sm:gap-2 lg:gap-2.5 items-center justify-center w-full h-full pt-2.5 pb-1.5 sm:py-2.5 px-1 sm:px-3 min-h-[54px] sm:min-h-[58px] lg:min-h-[62px] rounded-xl sm:rounded-2xl transition-colors touch-manipulation select-none cursor-pointer ${
+              className={`relative flex flex-col sm:flex-row sm:gap-2 lg:gap-2.5 items-center justify-center w-full min-w-0 pt-2.5 pb-1.5 sm:py-2.5 px-1 sm:px-2.5 lg:px-3 min-h-[54px] sm:min-h-[58px] lg:min-h-[62px] rounded-xl sm:rounded-2xl transition-colors touch-manipulation select-none cursor-pointer ${
                 isActive
                   ? 'text-white'
                   : 'text-slate-400 hover:text-slate-200'
@@ -177,14 +177,14 @@ export const BottomNav: React.FC<BottomNavProps> = ({
               </div>
 
               <span
-                className={`relative z-10 mt-1 sm:mt-0 text-[10px] sm:text-xs lg:text-sm font-semibold tracking-tight text-center leading-tight whitespace-nowrap truncate max-w-full transition-colors ${
+                className={`relative z-10 mt-1 sm:mt-0 min-w-0 text-[10px] sm:text-xs lg:text-sm font-semibold tracking-tight text-center leading-tight whitespace-nowrap truncate max-w-full transition-colors ${
                   isActive ? 'text-white font-bold' : 'text-slate-400'
                 }`}
               >
                 {item.id === 'execucao' ? (
                   <>
-                    <span className="hidden sm:inline">Execução do Treino</span>
-                    <span className="inline sm:hidden">Execução</span>
+                    <span className="hidden md:inline">Execução do Treino</span>
+                    <span className="inline md:hidden">Execução</span>
                   </>
                 ) : (
                   item.label

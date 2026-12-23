@@ -74,6 +74,8 @@ import {
   ExerciseMediaModalData,
 } from '@/components/ExerciseMediaPlayer';
 import { ExerciseInstructionsModal } from '@/components/ExerciseInstructionsModal';
+import WorkoutPeriodizationGeneratorModal from '@/components/WorkoutPeriodizationGeneratorModal';
+import { formatIsoDateBr } from '@/lib/workoutPeriodizationEngine';
 
 export interface WorkoutChangeLogItem {
   id: string;
@@ -90,6 +92,7 @@ interface CreateWorkoutSectionProps {
   workouts: WorkoutProgram[];
   preSelectedClientId?: string;
   onSaveWorkout: (workout: WorkoutProgram) => void;
+  onSaveWorkoutsBatch?: (workouts: WorkoutProgram[]) => void;
   onDeleteWorkout?: (workoutId: string) => void;
   onStartExecution: (workout: WorkoutProgram) => void;
   onNavigateToClients?: () => void;
@@ -274,6 +277,7 @@ export const CreateWorkoutSection: React.FC<CreateWorkoutSectionProps> = ({
   workouts,
   preSelectedClientId,
   onSaveWorkout,
+  onSaveWorkoutsBatch,
   onDeleteWorkout,
   onStartExecution,
   onNavigateToClients,
@@ -298,6 +302,8 @@ export const CreateWorkoutSection: React.FC<CreateWorkoutSectionProps> = ({
   const [expandedProgramId, setExpandedProgramId] = useState<string | null>(null);
 
   const [isCreatingNewProgram, setIsCreatingNewProgram] = useState(false);
+  const [isGeneratorModalOpen, setIsGeneratorModalOpen] = useState(false);
+  const [generatedCycleNotice, setGeneratedCycleNotice] = useState<string | null>(null);
 
   // Form fields for new program
   const [newProgName, setNewProgName] = useState('');
@@ -3147,31 +3153,62 @@ export const CreateWorkoutSection: React.FC<CreateWorkoutSectionProps> = ({
 
       {/* 2. PROGRAMAS DE TREINO VINCULADOS AO ALUNO */}
       <div className="p-4 sm:p-5 rounded-2xl bg-slate-900 border border-slate-800  space-y-4">
-        <div className="flex items-center justify-between border-b border-slate-800 pb-3">
-          <div className="flex items-center gap-2">
-            <FolderPlus className="w-5 h-5 text-cyan-400" />
-            <div>
-              <h2 className="text-sm font-bold text-white uppercase tracking-wider">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-3">
+          <div className="flex items-center gap-2 min-w-0">
+            <FolderPlus className="w-5 h-5 text-cyan-400 shrink-0" />
+            <div className="min-w-0">
+              <h2 className="text-sm font-bold text-white uppercase tracking-wider truncate">
                 Programas de Treino de {selectedClient?.name}
               </h2>
               <p className="text-xs text-slate-400">
-                Selecione um programa existente ou crie novos programas para este aluno.
+                Selecione um programa existente, crie manualmente ou gere uma periodização semanal automática.
               </p>
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={() => {
-              setIsCreatingNewProgram(!isCreatingNewProgram);
-              setNewProgName(`Periodização de ${selectedClient?.name || 'Treino'}`);
-            }}
-            className="flex items-center gap-1.5 h-9 sm:h-10 lg:h-11 px-3.5 sm:px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs sm:text-sm  active:scale-95 transition whitespace-nowrap shrink-0"
-          >
-            <Plus className="w-4 h-4 shrink-0" />
-            <span>Novo Programa</span>
-          </button>
+          <div className="flex items-center gap-2 flex-wrap">
+            <button
+              type="button"
+              onClick={() => {
+                setIsCreatingNewProgram(false);
+                setIsGeneratorModalOpen(true);
+              }}
+              className="flex items-center gap-1.5 h-9 sm:h-10 lg:h-11 px-3.5 sm:px-4 rounded-xl bg-cyan-600/20 hover:bg-cyan-600/30 border border-cyan-500/60 text-cyan-200 font-bold text-xs sm:text-sm active:scale-95 transition whitespace-nowrap shrink-0"
+            >
+              <Sparkles className="w-4 h-4 shrink-0 text-cyan-400" />
+              <span>Gerador &amp; Periodização</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setIsCreatingNewProgram(!isCreatingNewProgram);
+                setNewProgName(`Periodização de ${selectedClient?.name || 'Treino'}`);
+              }}
+              className="flex items-center gap-1.5 h-9 sm:h-10 lg:h-11 px-3.5 sm:px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs sm:text-sm  active:scale-95 transition whitespace-nowrap shrink-0"
+            >
+              <Plus className="w-4 h-4 shrink-0" />
+              <span>Novo Programa</span>
+            </button>
+          </div>
         </div>
+
+        {generatedCycleNotice && (
+          <div className="p-3 rounded-xl bg-emerald-950/40 border border-emerald-500/40 flex items-center justify-between gap-2 text-xs text-emerald-200">
+            <div className="flex items-center gap-2">
+              <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+              <span>{generatedCycleNotice}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setGeneratedCycleNotice(null)}
+              className="text-emerald-300 hover:text-white p-1"
+              aria-label="Fechar aviso"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
 
         {/* Modal/Form to Create New Program */}
         {isCreatingNewProgram && (
@@ -3282,7 +3319,9 @@ export const CreateWorkoutSection: React.FC<CreateWorkoutSectionProps> = ({
                   onClick={() => handleSelectProgram(prog.id)}
                   className={`p-3.5 rounded-2xl border text-left cursor-pointer transition-all duration-200  ${
                     isExpanded
-                      ? 'bg-slate-900 border-slate-800   '
+                      ? 'bg-slate-900 border-cyan-500/50'
+                      : isSelected
+                      ? 'bg-slate-900/70 border-slate-700'
                       : 'bg-slate-950/80 border-slate-800 hover:border-slate-700 hover:bg-slate-900/50'
                   }`}
                 >
@@ -3291,15 +3330,26 @@ export const CreateWorkoutSection: React.FC<CreateWorkoutSectionProps> = ({
                       <span className="font-extrabold text-xs sm:text-sm text-white block truncate">
                         {prog.name}
                       </span>
-                      {isExpanded && (
-                        <span className="w-2 h-2 rounded-full bg-cyan-400 animate-pulse flex-shrink-0" />
-                      )}
                     </div>
                   </div>
 
+                  {prog.periodization && (
+                    <div className="mt-1.5 text-[11px] text-cyan-300/90 tabular-nums truncate">
+                      Sem {prog.periodization.weekNumber}/{prog.periodization.totalWeeks} ·{' '}
+                      {prog.periodization.phaseLabel} · RIR {prog.periodization.targetRir} · PSE{' '}
+                      {prog.periodization.targetRpe}
+                    </div>
+                  )}
+
+                  {prog.startDate && prog.endDate && (
+                    <div className="mt-0.5 text-[10px] text-slate-500 tabular-nums">
+                      {formatIsoDateBr(prog.startDate)} – {formatIsoDateBr(prog.endDate)}
+                    </div>
+                  )}
+
                   <div className="flex items-center justify-between text-[10px] text-slate-400 mt-2.5 pt-2 border-t border-slate-800">
-                    <span>
-                      {splitsCount} treino{splitsCount === 1 ? '' : 's'} • {totalExercises} ex.
+                    <span className="tabular-nums">
+                      {splitsCount} treino{splitsCount === 1 ? '' : 's'} · {totalExercises} ex.
                     </span>
                     <div
                       className="p-1.5 rounded-lg bg-slate-900/90 border border-slate-800 flex items-center justify-center text-cyan-400"
@@ -3323,17 +3373,27 @@ export const CreateWorkoutSection: React.FC<CreateWorkoutSectionProps> = ({
               <p className="text-xs text-slate-400">
                 Este aluno ainda não possui programas de treino cadastrados.
               </p>
-              <button
-                type="button"
-                onClick={() => {
-                  setIsCreatingNewProgram(true);
-                  setNewProgName(`Periodização de ${selectedClient?.name || 'Treino'}`);
-                }}
-                className="mt-3 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs inline-flex items-center gap-1.5"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>Criar Primeiro Programa</span>
-              </button>
+              <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setIsGeneratorModalOpen(true)}
+                  className="px-4 py-2 rounded-xl bg-cyan-600/20 hover:bg-cyan-600/30 border border-cyan-500/60 text-cyan-200 font-bold text-xs inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                >
+                  <Sparkles className="w-3.5 h-3.5 text-cyan-400" />
+                  <span>Gerar Periodização Automática</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsCreatingNewProgram(true);
+                    setNewProgName(`Periodização de ${selectedClient?.name || 'Treino'}`);
+                  }}
+                  className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Criar Primeiro Programa</span>
+                </button>
+              </div>
             </div>
           )
         )}
@@ -5262,6 +5322,31 @@ export const CreateWorkoutSection: React.FC<CreateWorkoutSectionProps> = ({
         exercise={mediaModalExercise}
         onClose={() => setMediaModalExercise(null)}
       />
+
+      {/* GERADOR DE TREINO E PERIODIZAÇÃO PERSONALIZÁVEL */}
+      {isGeneratorModalOpen && selectedClient && (
+        <WorkoutPeriodizationGeneratorModal
+          client={selectedClient}
+          exerciseDatabase={exerciseDatabase}
+          onClose={() => setIsGeneratorModalOpen(false)}
+          onSavePrograms={(generatedPrograms) => {
+            if (generatedPrograms.length === 0) return;
+            if (onSaveWorkoutsBatch) {
+              onSaveWorkoutsBatch(generatedPrograms);
+            } else {
+              generatedPrograms.forEach((prog) => onSaveWorkout(prog));
+            }
+            const firstWeek = generatedPrograms[0];
+            setSelectedProgramId(firstWeek.id);
+            setExpandedProgramId(firstWeek.id);
+            setEditingProgram(JSON.parse(JSON.stringify(firstWeek)));
+            setSelectedSplitId(firstWeek.splits?.[0]?.id || '');
+            setGeneratedCycleNotice(
+              `${generatedPrograms.length} programas semanais criados e sincronizados para ${selectedClient.name}.`
+            );
+          }}
+        />
+      )}
     </div>
   );
 };

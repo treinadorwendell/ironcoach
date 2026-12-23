@@ -83,6 +83,7 @@ import {
   ExerciseMediaModalData,
 } from './ExerciseMediaPlayer';
 import { ExerciseInstructionsModal } from './ExerciseInstructionsModal';
+import WorkoutPeriodizationGeneratorModal from './WorkoutPeriodizationGeneratorModal';
 
 interface WorkoutExecutionSectionProps {
   clients: Client[];
@@ -90,6 +91,7 @@ interface WorkoutExecutionSectionProps {
   activeWorkout: WorkoutProgram | null;
   calendarEvents?: CalendarEvent[];
   onSelectWorkout: (workout: WorkoutProgram) => void;
+  onSaveWorkoutsBatch?: (workouts: WorkoutProgram[]) => void;
   onNavigateToClients?: () => void;
   onNavigateToCreateWorkout?: (clientId: string) => void;
   onFinishWorkout?: () => void;
@@ -290,6 +292,7 @@ export const WorkoutExecutionSection: React.FC<WorkoutExecutionSectionProps> = (
   activeWorkout,
   calendarEvents,
   onSelectWorkout,
+  onSaveWorkoutsBatch,
   onNavigateToClients,
   onNavigateToCreateWorkout,
   onFinishWorkout,
@@ -565,6 +568,7 @@ export const WorkoutExecutionSection: React.FC<WorkoutExecutionSectionProps> = (
   const [executionInstructionsModalEx, setExecutionInstructionsModalEx] = useState<
     (Partial<DatabaseExercise> & { name: string }) | null
   >(null);
+  const [isAutoGeneratorModalOpen, setIsAutoGeneratorModalOpen] = useState(false);
 
   // ID do exercício atualmente focado na página dedicada
   const [focusedExerciseId, setFocusedExerciseId] = useState<string | null>(null);
@@ -1172,77 +1176,6 @@ export const WorkoutExecutionSection: React.FC<WorkoutExecutionSectionProps> = (
     setIsWorkoutExpanded(true);
     setExpandedExerciseIds({});
     setCurrentStep('execucao');
-  };
-
-  // Quick Starter Workout Generator if student doesn't have one yet
-  const handleCreateQuickStarterWorkout = () => {
-    const client = clients.find((c) => c.id === selectedClientId);
-    if (!client) return;
-
-    const quickExercises = [
-      {
-        id: `ex-q1-${Date.now()}`,
-        name: 'Supino Reto com Barra',
-        muscleGroup: 'Peitoral' as const,
-        sets: 3,
-        repZone: '10-12',
-        restSeconds: 60,
-        method: 'Normal',
-        observations: 'Manter escápulas aduzidas e respiração coordenada.',
-        extraBlocks: [],
-      },
-      {
-        id: `ex-q2-${Date.now()}`,
-        name: 'Puxada Frontal Aberta',
-        muscleGroup: 'Dorsal' as const,
-        sets: 3,
-        repZone: '10-12',
-        restSeconds: 60,
-        method: 'Normal',
-        observations: 'Puxar em direção ao peitoral superior com peito aberto.',
-        extraBlocks: [],
-      },
-      {
-        id: `ex-q3-${Date.now()}`,
-        name: 'Agachamento Livre com Barra',
-        muscleGroup: 'Quadríceps' as const,
-        sets: 3,
-        repZone: '10-12',
-        restSeconds: 75,
-        method: 'Normal',
-        observations: 'Base firme e amplitude até 90 graus.',
-        extraBlocks: [],
-      },
-    ];
-
-    const quickSplit: WorkoutSplit = {
-      id: `split-q-${Date.now()}`,
-      name: 'Treino A - Adaptação Funcional',
-      weekDays: [1, 3, 5],
-      exercises: quickExercises,
-    };
-
-    const quickProgram: WorkoutProgram = {
-      id: `prog-quick-${Date.now()}`,
-      clientId: client.id,
-      name: `Treino de Adaptação Geral - ${client.name}`,
-      goal: 'Adaptação e Condicionamento',
-      startDate: getLocalDateIso(),
-      endDate: `${new Date().getFullYear()}-12-31`,
-      splits: [quickSplit],
-      weekDays: [1, 3, 5],
-      exercises: quickExercises,
-      createdAt: getLocalDateIso(),
-    };
-
-    // Save and immediately start on execution screen
-    const allWorkouts = storage.getWorkouts();
-    const updated = [quickProgram, ...allWorkouts];
-    storage.saveWorkouts(updated);
-    cloudSync.syncWorkout(quickProgram);
-    onSelectWorkout(quickProgram);
-    setSelectedProgram(quickProgram);
-    handleStartSplitExecution(quickProgram, quickSplit);
   };
 
   const isSessionStarted = !!session?.isStarted;
@@ -2286,18 +2219,19 @@ export const WorkoutExecutionSection: React.FC<WorkoutExecutionSectionProps> = (
                   <p className="text-xs text-slate-400 max-w-md mx-auto">
                     {isStudentView
                       ? 'Seu treinador ainda não liberou uma ficha de treino para o seu perfil. Assim que o treino for prescrito, ele aparecerá automaticamente aqui.'
-                      : 'Prescreva um programa na aba “Criar Treino” ou inicie com um protocolo rápido de adaptação muscular com 1 toque.'}
+                      : 'Use o Gerador de Treino Automático com periodização personalizada ou monte uma ficha completa na aba “Criar Treino”.'}
                   </p>
                 </div>
 
                 {!isStudentView && (
                   <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-2">
                     <button
-                      onClick={handleCreateQuickStarterWorkout}
+                      type="button"
+                      onClick={() => setIsAutoGeneratorModalOpen(true)}
                       className="w-full sm:w-auto px-5 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs  active:scale-95 transition flex items-center justify-center gap-2"
                     >
                       <Sparkles className="w-4 h-4" />
-                      <span>Gerar Treino de Adaptação Imediato</span>
+                      <span>Gerador de Treino Automático</span>
                     </button>
 
                     {onNavigateToCreateWorkout && (
@@ -2328,10 +2262,6 @@ export const WorkoutExecutionSection: React.FC<WorkoutExecutionSectionProps> = (
                           },
                         ];
                   const splitsCount = splits.length;
-                  const totalExercises = splits.reduce(
-                    (sum, s) => sum + (s.exercises?.length || 0),
-                    0
-                  );
 
                   return (
                     <div
@@ -2340,7 +2270,7 @@ export const WorkoutExecutionSection: React.FC<WorkoutExecutionSectionProps> = (
                       className="p-4 sm:p-5 rounded-2xl bg-slate-900 border border-slate-800 hover:border-slate-700   cursor-pointer transition-all duration-200 group active:scale-[0.99] space-y-3.5"
                     >
                       {/* Top Row: Nome do programa e contagem de divisões */}
-                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-800 pb-3">
+                      <div className="flex flex-col gap-2 border-b border-slate-800 pb-3">
                         <div className="space-y-1">
                           <div className="flex items-center gap-2 flex-wrap">
                             <span className="w-2.5 h-2.5 rounded-full bg-emerald-400" />
@@ -2359,9 +2289,9 @@ export const WorkoutExecutionSection: React.FC<WorkoutExecutionSectionProps> = (
                           </p>
                         </div>
 
-                        <div className="flex items-center gap-2 self-start sm:self-auto">
-                          <span className="px-3 py-1 rounded-xl bg-slate-800/80 border border-slate-700 text-xs font-bold text-slate-200">
-                            {splitsCount} {splitsCount === 1 ? 'Treino' : 'Divisões (Splits)'}
+                        <div className="flex items-center gap-2 self-start">
+                          <span className="px-3 py-1 rounded-xl bg-slate-800/80 border border-slate-700 text-xs font-bold text-slate-200 whitespace-nowrap">
+                            {splitsCount} {splitsCount === 1 ? 'Divisão' : 'Divisões'}
                           </span>
                         </div>
                       </div>
@@ -2397,23 +2327,9 @@ export const WorkoutExecutionSection: React.FC<WorkoutExecutionSectionProps> = (
                         </div>
                       </div>
 
-                      {/* Footer do Card com splits prévias e botão de ação */}
-                      <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between pt-1 gap-2.5">
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                          {splits.map((s, idx) => (
-                            <span
-                              key={s.id || idx}
-                              className="px-2 py-0.5 rounded-lg bg-slate-800/60 border border-slate-700/40 text-[11px] font-semibold text-slate-300"
-                            >
-                              {s.name}
-                            </span>
-                          ))}
-                          <span className="text-[11px] text-slate-400">
-                            • {totalExercises} exercício{totalExercises === 1 ? '' : 's'}
-                          </span>
-                        </div>
-
-                        <div className="flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 group-hover:bg-emerald-500 text-white font-bold text-xs  shrink-0 transition">
+                      {/* Footer do Card com botão de ação */}
+                      <div className="flex items-center justify-end pt-1">
+                        <div className="w-full sm:w-auto flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 group-hover:bg-emerald-500 text-white font-bold text-xs shrink-0 transition">
                           <span>Ver Treinos deste Programa</span>
                           <ChevronRight className="w-4 h-4 transition-transform group-hover:translate-x-0.5" />
                         </div>
@@ -2551,28 +2467,6 @@ export const WorkoutExecutionSection: React.FC<WorkoutExecutionSectionProps> = (
                           <span className="px-2 sm:px-2.5 py-0.5 sm:py-1 rounded-lg sm:rounded-xl bg-slate-800/90 border border-slate-700 text-[10px] sm:text-xs font-bold text-slate-200 shrink-0 whitespace-nowrap self-start leading-tight">
                             {exCount} exercício{exCount === 1 ? '' : 's'}
                           </span>
-                        </div>
-
-                        {/* Preview de exercícios do split */}
-                        <div className="p-3 rounded-xl bg-slate-950/70 border border-slate-800 space-y-1.5">
-                          <span className="text-[10px] uppercase font-bold text-slate-400 block">
-                            Exercícios previstos neste treino:
-                          </span>
-                          <div className="flex flex-wrap gap-1.5">
-                            {split.exercises?.slice(0, 5).map((ex, i) => (
-                              <span
-                                key={ex.id || i}
-                                className="px-2 py-0.5 rounded-md bg-slate-900 text-[11px] text-slate-300 border border-slate-800"
-                              >
-                                {ex.name}
-                              </span>
-                            ))}
-                            {exCount > 5 && (
-                              <span className="text-[11px] text-slate-500 font-semibold self-center">
-                                +{exCount - 5} outros
-                              </span>
-                            )}
-                          </div>
                         </div>
 
                         <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between pt-1 gap-2">
@@ -4846,6 +4740,29 @@ export const WorkoutExecutionSection: React.FC<WorkoutExecutionSectionProps> = (
             </div>
           </div>
         </div>
+      )}
+
+      {/* GERADOR DE TREINO AUTOMÁTICO COM PERIODIZAÇÃO */}
+      {isAutoGeneratorModalOpen && selectedClient && (
+        <WorkoutPeriodizationGeneratorModal
+          client={selectedClient}
+          exerciseDatabase={storage.getExerciseDatabase()}
+          onClose={() => setIsAutoGeneratorModalOpen(false)}
+          onSavePrograms={(generatedPrograms) => {
+            if (generatedPrograms.length === 0) return;
+            if (onSaveWorkoutsBatch) {
+              onSaveWorkoutsBatch(generatedPrograms);
+            } else {
+              const allWorkouts = storage.getWorkouts();
+              const updated = [...generatedPrograms, ...allWorkouts];
+              storage.saveWorkouts(updated);
+              cloudSync.syncWorkoutsBatch(generatedPrograms);
+            }
+            const firstWeek = generatedPrograms[0];
+            onSelectWorkout(firstWeek);
+            setSelectedProgram(firstWeek);
+          }}
+        />
       )}
     </div>
   );

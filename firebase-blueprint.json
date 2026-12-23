@@ -54,6 +54,7 @@
         "startDate": { "type": "string", "maxLength": 50 },
         "endDate": { "type": "string", "maxLength": 50 },
         "splits": { "type": "array" },
+        "periodization": { "type": "object" },
         "createdAt": { "type": "string", "maxLength": 50 },
         "updatedAt": { "type": "string", "maxLength": 50 }
       },

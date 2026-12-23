@@ -32,6 +32,7 @@ import {
   Trash2,
   Utensils,
 } from 'lucide-react';
+import { RecipeCatalogBrowser } from '@/components/RecipeCatalogBrowser';
 
 interface ProfessionalNutritionPanelProps {
   library: NutritionProfessionalLibrary;
@@ -47,6 +48,7 @@ export const ProfessionalNutritionPanel: React.FC<ProfessionalNutritionPanelProp
   const [subTab, setSubTab] = useState<'alimentos' | 'receitas' | 'refeicoes' | 'porcoes'>(
     'receitas'
   );
+  const [recipeViewMode, setRecipeViewMode] = useState<'minhas' | 'catalogo'>('minhas');
   const [savedToast, setSavedToast] = useState<string | null>(null);
 
   const triggerToast = (msg: string) => {
@@ -492,6 +494,49 @@ export const ProfessionalNutritionPanel: React.FC<ProfessionalNutritionPanelProp
           ABA 1: RECEITAS CATEGORIZADAS DO SISTEMA E PROFISSIONAL
       ==================================================================== */}
       {subTab === 'receitas' && (
+        <div className="space-y-4">
+          {/* Alternador entre Receitas Personalizadas e Catálogo Completo (8.183 receitas com TACO) */}
+          <div className="p-2 rounded-2xl bg-slate-900 border border-slate-800 grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => setRecipeViewMode('minhas')}
+              className={`min-h-[44px] px-4 py-2.5 rounded-xl text-xs font-extrabold flex items-center justify-center gap-2 transition cursor-pointer whitespace-nowrap shrink-0 tabular-nums ${
+                recipeViewMode === 'minhas'
+                  ? 'bg-emerald-600 text-white'
+                  : 'bg-slate-950 text-slate-300 border border-slate-800 hover:border-slate-700 hover:text-white'
+              }`}
+            >
+              <ChefHat className="w-4 h-4 shrink-0" />
+              <span>Minhas Receitas ({library.recipes.length})</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setRecipeViewMode('catalogo')}
+              className={`min-h-[44px] px-4 py-2.5 rounded-xl text-xs font-extrabold flex items-center justify-center gap-2 transition cursor-pointer whitespace-nowrap shrink-0 tabular-nums ${
+                recipeViewMode === 'catalogo'
+                  ? 'bg-emerald-600 text-white'
+                  : 'bg-slate-950 text-slate-300 border border-slate-800 hover:border-slate-700 hover:text-white'
+              }`}
+            >
+              <BookOpen className="w-4 h-4 shrink-0" />
+              <span>Catálogo Completo (8.183)</span>
+            </button>
+          </div>
+
+          {recipeViewMode === 'catalogo' ? (
+            <RecipeCatalogBrowser
+              allFoods={allFoods}
+              existingPersonalRecipeNames={library.recipes.map((r) => r.name)}
+              onCopyToPersonalRecipes={(newRecipe) => {
+                onSaveLibrary({
+                  ...library,
+                  recipes: [newRecipe, ...library.recipes],
+                });
+                triggerToast(`Receita "${newRecipe.name}" copiada para Minhas Receitas!`);
+              }}
+            />
+          ) : (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
           {/* Formulário de Criação de Receita */}
           <form
@@ -728,6 +773,8 @@ export const ProfessionalNutritionPanel: React.FC<ProfessionalNutritionPanelProp
               ))}
             </div>
           </div>
+        </div>
+          )}
         </div>
       )}
 

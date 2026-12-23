@@ -642,9 +642,35 @@ export const StudentDietView: React.FC<StudentDietViewProps> = ({ client }) => {
                     const hasSubs =
                       item.substitutions && item.substitutions.length > 0;
                     const isSubExpanded = Boolean(expandedSubItemIds[item.id]);
-                    const matchedRecipe =
+                    const matchedRecipe: NutritionRecipe | null =
                       item.sourceType === 'recipe'
-                        ? library.recipes.find((r) => r.id === item.sourceId)
+                        ? library.recipes.find((r) => r.id === item.sourceId) ||
+                          (item.recipeSnapshot
+                            ? {
+                                id: item.sourceId,
+                                name: item.name,
+                                category: 'Outros',
+                                servings: item.recipeSnapshot.servings,
+                                servingWeightG: item.recipeSnapshot.servingWeightG,
+                                prepTimeMinutes: item.recipeSnapshot.prepTimeMinutes,
+                                instructions: item.recipeSnapshot.instructions.join('\n'),
+                                ingredients: item.recipeSnapshot.ingredients.map(
+                                  (line, idx) => ({
+                                    id: `${item.id}-snap-ing-${idx}`,
+                                    foodId: `snap-${idx}`,
+                                    foodName: line,
+                                    measureId: 'snap',
+                                    measureLabel: '',
+                                    quantity: 0,
+                                    gramsEquivalent: 0,
+                                    nutrients: EMPTY_NUTRIENT_PROFILE,
+                                  })
+                                ),
+                                nutrientsPerServing: item.nutrients,
+                                nutrientsTotal: item.nutrients,
+                                createdAt: '',
+                              }
+                            : null)
                         : null;
 
                     return (
@@ -832,12 +858,14 @@ export const StudentDietView: React.FC<StudentDietViewProps> = ({ client }) => {
                 {selectedRecipeModal.ingredients.map((ing) => (
                   <li
                     key={ing.id}
-                    className="flex items-center justify-between py-1 border-b border-slate-800/60"
+                    className="flex items-center justify-between gap-2 py-1 border-b border-slate-800/60"
                   >
                     <span>{ing.foodName}</span>
-                    <span className="font-mono text-slate-400">
-                      {ing.quantity} × {ing.measureLabel} ({Math.round(ing.gramsEquivalent)}g)
-                    </span>
+                    {ing.gramsEquivalent > 0 && (
+                      <span className="font-mono text-slate-400 shrink-0 tabular-nums">
+                        {ing.quantity} × {ing.measureLabel} ({Math.round(ing.gramsEquivalent)}g)
+                      </span>
+                    )}
                   </li>
                 ))}
               </ul>

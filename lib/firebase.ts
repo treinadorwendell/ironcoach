@@ -1190,6 +1190,58 @@ class FirestoreSyncService {
     }
   }
 
+  public async syncWorkoutsBatch(workoutsList: WorkoutProgram[]) {
+    if (!workoutsList || workoutsList.length === 0) return;
+
+    const targetUid = this.currentUserId || auth.currentUser?.uid;
+    const queuedOps = workoutsList.map((workout) => ({
+      workout,
+      op: storage.enqueuePendingOperation({
+        type: 'UPSERT_WORKOUT',
+        entityId: workout.id,
+        payload: workout,
+      }),
+    }));
+
+    if (!targetUid || !this.isNetworkOnline()) {
+      this.currentCallbacks?.onSyncStatusChange?.('offline');
+      return;
+    }
+
+    const updatedAt = new Date().toISOString();
+    try {
+      const batch = writeBatch(db);
+      queuedOps.forEach(({ workout }) => {
+        const docRef = doc(db, 'users', targetUid, 'workouts', workout.id);
+        batch.set(
+          docRef,
+          sanitizeForFirestore({
+            ...workout,
+            userId: targetUid,
+            updatedAt,
+          })
+        );
+      });
+      await batch.commit();
+
+      queuedOps.forEach(({ workout, op }) => {
+        const path = `users/${targetUid}/workouts/${workout.id}`;
+        this.recordPayloadHash(path, workout);
+        storage.removePendingOperation(op.id);
+      });
+    } catch (error) {
+      queuedOps.forEach(({ op }) => {
+        storage.markPendingOperationAttempt(op.id);
+      });
+      this.currentCallbacks?.onSyncStatusChange?.('offline');
+      handleFirestoreError(
+        error,
+        OperationType.WRITE,
+        `users/${targetUid}/workouts`
+      );
+    }
+  }
+
   public async removeWorkout(workoutId: string) {
     const queuedOp = storage.enqueuePendingOperation({
       type: 'DELETE_WORKOUT',

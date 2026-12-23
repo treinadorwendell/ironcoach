@@ -1,0 +1,1076 @@
+{
+  "schema_version": "1.0",
+  "description": "Regras e templates de periodização para prescrição automática de treinos (Google AI Studio / PWA)",
+  "guidelines": {
+    "compounds_vs_isolations": "Multiarticulares (compostos) absorvem as maiores reduções de repetições ao longo do ciclo. Monoarticulares (isolados/acessórios) mantêm faixas mais altas e estáveis para preservar articulações e tendões.",
+    "load_progression": "Aumentar a carga absoluta apenas quando o aluno atingir o topo da faixa de repetições dentro do RIR alvo sem perda técnica relevante.",
+    "readiness_autoregulation": "Se o delta RPE (PSE observada - PSE prevista) subir de forma recorrente por 2 sessões consecutivas, segurar a progressão de carga ou reduzir 15-20% do volume antes de antecipar o deload."
+  },
+  "periodization_models": {
+    "linear": {
+      "name": "Periodização Linear Clássica",
+      "logic": "Volume cai progressivamente enquanto a carga sobe e a proximidade da falha (RIR/PSE) fica mais exigente.",
+      "cycles": {
+        "4_weeks": [
+          {
+            "week": 1,
+            "phase": "Adaptação e base",
+            "volume_sets_per_muscle": [
+              10,
+              12
+            ],
+            "reps_compound": [
+              12,
+              15
+            ],
+            "reps_isolation": [
+              15,
+              20
+            ],
+            "rir": [
+              3,
+              4
+            ],
+            "rpe": [
+              6.0,
+              7.0
+            ]
+          },
+          {
+            "week": 2,
+            "phase": "Acúmulo moderado",
+            "volume_sets_per_muscle": [
+              10,
+              12
+            ],
+            "reps_compound": [
+              10,
+              12
+            ],
+            "reps_isolation": [
+              12,
+              15
+            ],
+            "rir": [
+              2,
+              3
+            ],
+            "rpe": [
+              7.0,
+              8.0
+            ]
+          },
+          {
+            "week": 3,
+            "phase": "Intensificação",
+            "volume_sets_per_muscle": [
+              8,
+              10
+            ],
+            "reps_compound": [
+              8,
+              10
+            ],
+            "reps_isolation": [
+              10,
+              12
+            ],
+            "rir": [
+              1,
+              2
+            ],
+            "rpe": [
+              8.0,
+              9.0
+            ]
+          },
+          {
+            "week": 4,
+            "phase": "Deload / recuperação",
+            "volume_sets_per_muscle": [
+              5,
+              6
+            ],
+            "reps_compound": [
+              10,
+              12
+            ],
+            "reps_isolation": [
+              12,
+              15
+            ],
+            "rir": [
+              3,
+              4
+            ],
+            "rpe": [
+              6.0,
+              7.0
+            ]
+          }
+        ],
+        "6_weeks": [
+          {
+            "week": 1,
+            "phase": "Base / volume",
+            "volume_sets_per_muscle": [
+              12,
+              14
+            ],
+            "reps_compound": [
+              12,
+              15
+            ],
+            "reps_isolation": [
+              15,
+              20
+            ],
+            "rir": [
+              3,
+              4
+            ],
+            "rpe": [
+              6.0,
+              7.0
+            ]
+          },
+          {
+            "week": 2,
+            "phase": "Hipertrofia inicial",
+            "volume_sets_per_muscle": [
+              12,
+              14
+            ],
+            "reps_compound": [
+              10,
+              12
+            ],
+            "reps_isolation": [
+              12,
+              15
+            ],
+            "rir": [
+              3,
+              3
+            ],
+            "rpe": [
+              7.0,
+              7.0
+            ]
+          },
+          {
+            "week": 3,
+            "phase": "Hipertrofia / carga",
+            "volume_sets_per_muscle": [
+              10,
+              12
+            ],
+            "reps_compound": [
+              8,
+              12
+            ],
+            "reps_isolation": [
+              12,
+              15
+            ],
+            "rir": [
+              2,
+              3
+            ],
+            "rpe": [
+              7.0,
+              8.0
+            ]
+          },
+          {
+            "week": 4,
+            "phase": "Transição de força",
+            "volume_sets_per_muscle": [
+              9,
+              11
+            ],
+            "reps_compound": [
+              6,
+              10
+            ],
+            "reps_isolation": [
+              10,
+              12
+            ],
+            "rir": [
+              2,
+              2
+            ],
+            "rpe": [
+              8.0,
+              8.0
+            ]
+          },
+          {
+            "week": 5,
+            "phase": "Pico de intensidade",
+            "volume_sets_per_muscle": [
+              7,
+              9
+            ],
+            "reps_compound": [
+              5,
+              8
+            ],
+            "reps_isolation": [
+              8,
+              12
+            ],
+            "rir": [
+              1,
+              2
+            ],
+            "rpe": [
+              8.5,
+              9.0
+            ]
+          },
+          {
+            "week": 6,
+            "phase": "Deload",
+            "volume_sets_per_muscle": [
+              5,
+              6
+            ],
+            "reps_compound": [
+              8,
+              12
+            ],
+            "reps_isolation": [
+              12,
+              15
+            ],
+            "rir": [
+              3,
+              4
+            ],
+            "rpe": [
+              6.0,
+              7.0
+            ]
+          }
+        ],
+        "8_weeks": [
+          {
+            "week": 1,
+            "phase": "Base",
+            "volume_sets_per_muscle": [
+              14,
+              16
+            ],
+            "reps_compound": [
+              12,
+              15
+            ],
+            "reps_isolation": [
+              15,
+              20
+            ],
+            "rir": [
+              3,
+              4
+            ],
+            "rpe": [
+              6.0,
+              7.0
+            ]
+          },
+          {
+            "week": 2,
+            "phase": "Base",
+            "volume_sets_per_muscle": [
+              14,
+              16
+            ],
+            "reps_compound": [
+              12,
+              15
+            ],
+            "reps_isolation": [
+              15,
+              20
+            ],
+            "rir": [
+              3,
+              3
+            ],
+            "rpe": [
+              7.0,
+              7.0
+            ]
+          },
+          {
+            "week": 3,
+            "phase": "Hipertrofia",
+            "volume_sets_per_muscle": [
+              12,
+              14
+            ],
+            "reps_compound": [
+              10,
+              12
+            ],
+            "reps_isolation": [
+              12,
+              15
+            ],
+            "rir": [
+              2,
+              3
+            ],
+            "rpe": [
+              7.0,
+              8.0
+            ]
+          },
+          {
+            "week": 4,
+            "phase": "Hipertrofia",
+            "volume_sets_per_muscle": [
+              12,
+              14
+            ],
+            "reps_compound": [
+              8,
+              12
+            ],
+            "reps_isolation": [
+              12,
+              15
+            ],
+            "rir": [
+              2,
+              2
+            ],
+            "rpe": [
+              8.0,
+              8.0
+            ]
+          },
+          {
+            "week": 5,
+            "phase": "Força / intensificação",
+            "volume_sets_per_muscle": [
+              10,
+              12
+            ],
+            "reps_compound": [
+              6,
+              8
+            ],
+            "reps_isolation": [
+              10,
+              12
+            ],
+            "rir": [
+              2,
+              2
+            ],
+            "rpe": [
+              8.0,
+              8.5
+            ]
+          },
+          {
+            "week": 6,
+            "phase": "Força / intensificação",
+            "volume_sets_per_muscle": [
+              8,
+              10
+            ],
+            "reps_compound": [
+              5,
+              6
+            ],
+            "reps_isolation": [
+              8,
+              12
+            ],
+            "rir": [
+              1,
+              2
+            ],
+            "rpe": [
+              8.5,
+              9.0
+            ]
+          },
+          {
+            "week": 7,
+            "phase": "Realização / pico",
+            "volume_sets_per_muscle": [
+              6,
+              8
+            ],
+            "reps_compound": [
+              3,
+              5
+            ],
+            "reps_isolation": [
+              8,
+              10
+            ],
+            "rir": [
+              1,
+              1
+            ],
+            "rpe": [
+              9.0,
+              9.0
+            ]
+          },
+          {
+            "week": 8,
+            "phase": "Deload",
+            "volume_sets_per_muscle": [
+              5,
+              6
+            ],
+            "reps_compound": [
+              8,
+              10
+            ],
+            "reps_isolation": [
+              12,
+              15
+            ],
+            "rir": [
+              3,
+              4
+            ],
+            "rpe": [
+              6.0,
+              7.0
+            ]
+          }
+        ]
+      }
+    },
+    "block": {
+      "name": "Periodização por Blocos",
+      "logic": "Fases concentradas com objetivos distintos: Acumulação (volume/capacidade), Transmutação (força/tensão) e Realização/Deload.",
+      "cycles": {
+        "4_weeks": [
+          {
+            "week": 1,
+            "block": "Acumulação",
+            "emphasis": "Base de volume e hipertrofia",
+            "volume_sets_per_muscle": [
+              12,
+              14
+            ],
+            "reps_compound": [
+              10,
+              15
+            ],
+            "reps_isolation": [
+              12,
+              20
+            ],
+            "rir": [
+              3,
+              3
+            ],
+            "rpe": [
+              7.0,
+              7.0
+            ]
+          },
+          {
+            "week": 2,
+            "block": "Acumulação",
+            "emphasis": "Pico de volume / densidade",
+            "volume_sets_per_muscle": [
+              14,
+              16
+            ],
+            "reps_compound": [
+              8,
+              12
+            ],
+            "reps_isolation": [
+              12,
+              15
+            ],
+            "rir": [
+              2,
+              3
+            ],
+            "rpe": [
+              7.5,
+              8.0
+            ]
+          },
+          {
+            "week": 3,
+            "block": "Transmutação",
+            "emphasis": "Conversão em força e carga",
+            "volume_sets_per_muscle": [
+              8,
+              10
+            ],
+            "reps_compound": [
+              5,
+              8
+            ],
+            "reps_isolation": [
+              8,
+              12
+            ],
+            "rir": [
+              1,
+              2
+            ],
+            "rpe": [
+              8.5,
+              9.0
+            ]
+          },
+          {
+            "week": 4,
+            "block": "Realização / Deload",
+            "emphasis": "Expressão/limpeza de fadiga",
+            "volume_sets_per_muscle": [
+              5,
+              6
+            ],
+            "reps_compound": [
+              3,
+              6
+            ],
+            "reps_isolation": [
+              10,
+              12
+            ],
+            "rir": [
+              3,
+              4
+            ],
+            "rpe": [
+              6.0,
+              7.0
+            ],
+            "notes": "Compostos podem ser 8-10 reps se o foco for apenas recuperação"
+          }
+        ],
+        "8_weeks": [
+          {
+            "week": 1,
+            "block": "Acumulação",
+            "emphasis": "Adaptação e capacidade de trabalho",
+            "volume_sets_per_muscle": [
+              12,
+              14
+            ],
+            "reps_compound": [
+              12,
+              15
+            ],
+            "reps_isolation": [
+              15,
+              20
+            ],
+            "rir": [
+              3,
+              4
+            ],
+            "rpe": [
+              6.0,
+              7.0
+            ]
+          },
+          {
+            "week": 2,
+            "block": "Acumulação",
+            "emphasis": "Hipertrofia / volume base",
+            "volume_sets_per_muscle": [
+              14,
+              16
+            ],
+            "reps_compound": [
+              10,
+              12
+            ],
+            "reps_isolation": [
+              12,
+              15
+            ],
+            "rir": [
+              3,
+              3
+            ],
+            "rpe": [
+              7.0,
+              7.0
+            ]
+          },
+          {
+            "week": 3,
+            "block": "Acumulação",
+            "emphasis": "Sobrecarga de volume",
+            "volume_sets_per_muscle": [
+              16,
+              18
+            ],
+            "reps_compound": [
+              10,
+              12
+            ],
+            "reps_isolation": [
+              12,
+              15
+            ],
+            "rir": [
+              2,
+              3
+            ],
+            "rpe": [
+              7.5,
+              8.0
+            ]
+          },
+          {
+            "week": 4,
+            "block": "Acumulação",
+            "emphasis": "Fechamento de acúmulo",
+            "volume_sets_per_muscle": [
+              14,
+              16
+            ],
+            "reps_compound": [
+              8,
+              12
+            ],
+            "reps_isolation": [
+              12,
+              15
+            ],
+            "rir": [
+              2,
+              2
+            ],
+            "rpe": [
+              8.0,
+              8.0
+            ]
+          },
+          {
+            "week": 5,
+            "block": "Transmutação",
+            "emphasis": "Transição para força",
+            "volume_sets_per_muscle": [
+              10,
+              12
+            ],
+            "reps_compound": [
+              6,
+              8
+            ],
+            "reps_isolation": [
+              10,
+              12
+            ],
+            "rir": [
+              2,
+              2
+            ],
+            "rpe": [
+              8.0,
+              8.5
+            ]
+          },
+          {
+            "week": 6,
+            "block": "Transmutação",
+            "emphasis": "Tensão mecânica alta",
+            "volume_sets_per_muscle": [
+              8,
+              10
+            ],
+            "reps_compound": [
+              5,
+              6
+            ],
+            "reps_isolation": [
+              8,
+              12
+            ],
+            "rir": [
+              1,
+              2
+            ],
+            "rpe": [
+              8.5,
+              9.0
+            ]
+          },
+          {
+            "week": 7,
+            "block": "Transmutação",
+            "emphasis": "Especificidade / força máxima",
+            "volume_sets_per_muscle": [
+              7,
+              9
+            ],
+            "reps_compound": [
+              3,
+              5
+            ],
+            "reps_isolation": [
+              8,
+              10
+            ],
+            "rir": [
+              1,
+              1
+            ],
+            "rpe": [
+              9.0,
+              9.0
+            ]
+          },
+          {
+            "week": 8,
+            "block": "Realização / Deload",
+            "emphasis": "Descarga e prontidão",
+            "volume_sets_per_muscle": [
+              5,
+              6
+            ],
+            "reps_compound": [
+              8,
+              10
+            ],
+            "reps_isolation": [
+              12,
+              15
+            ],
+            "rir": [
+              3,
+              4
+            ],
+            "rpe": [
+              6.0,
+              7.0
+            ]
+          }
+        ]
+      }
+    },
+    "reverse": {
+      "name": "Periodização Reversa (Reverse Linear)",
+      "logic": "Começa com intensidade mais alta / reps menores e avança para maior volume e reps mais altas.",
+      "cycles": {
+        "4_weeks": [
+          {
+            "week": 1,
+            "phase": "Inversão inicial",
+            "emphasis": "Força / carga alta inicial",
+            "volume_sets_per_muscle": [
+              7,
+              8
+            ],
+            "reps_compound": [
+              5,
+              8
+            ],
+            "reps_isolation": [
+              10,
+              12
+            ],
+            "rir": [
+              2,
+              2
+            ],
+            "rpe": [
+              8.0,
+              8.0
+            ]
+          },
+          {
+            "week": 2,
+            "phase": "Expansão",
+            "emphasis": "Tensão + volume moderado",
+            "volume_sets_per_muscle": [
+              9,
+              11
+            ],
+            "reps_compound": [
+              8,
+              10
+            ],
+            "reps_isolation": [
+              12,
+              15
+            ],
+            "rir": [
+              2,
+              3
+            ],
+            "rpe": [
+              7.5,
+              8.0
+            ]
+          },
+          {
+            "week": 3,
+            "phase": "Acúmulo metabólico",
+            "emphasis": "Volume alto / resistência",
+            "volume_sets_per_muscle": [
+              12,
+              14
+            ],
+            "reps_compound": [
+              12,
+              15
+            ],
+            "reps_isolation": [
+              15,
+              20
+            ],
+            "rir": [
+              2,
+              3
+            ],
+            "rpe": [
+              8.0,
+              8.0
+            ]
+          },
+          {
+            "week": 4,
+            "phase": "Deload / recuperação",
+            "emphasis": "Descarga e limpeza de fadiga",
+            "volume_sets_per_muscle": [
+              5,
+              6
+            ],
+            "reps_compound": [
+              10,
+              12
+            ],
+            "reps_isolation": [
+              12,
+              15
+            ],
+            "rir": [
+              3,
+              4
+            ],
+            "rpe": [
+              6.0,
+              7.0
+            ]
+          }
+        ],
+        "8_weeks": [
+          {
+            "week": 1,
+            "phase": "Carga / base neural",
+            "emphasis": "Força máxima inicial",
+            "volume_sets_per_muscle": [
+              6,
+              8
+            ],
+            "reps_compound": [
+              4,
+              6
+            ],
+            "reps_isolation": [
+              8,
+              10
+            ],
+            "rir": [
+              1,
+              2
+            ],
+            "rpe": [
+              8.5,
+              9.0
+            ]
+          },
+          {
+            "week": 2,
+            "phase": "Carga / transição",
+            "emphasis": "Força / tensão mecânica",
+            "volume_sets_per_muscle": [
+              8,
+              9
+            ],
+            "reps_compound": [
+              6,
+              8
+            ],
+            "reps_isolation": [
+              10,
+              12
+            ],
+            "rir": [
+              2,
+              2
+            ],
+            "rpe": [
+              8.0,
+              8.5
+            ]
+          },
+          {
+            "week": 3,
+            "phase": "Expansão",
+            "emphasis": "Hipertrofia / carga moderada",
+            "volume_sets_per_muscle": [
+              9,
+              11
+            ],
+            "reps_compound": [
+              8,
+              10
+            ],
+            "reps_isolation": [
+              12,
+              15
+            ],
+            "rir": [
+              2,
+              3
+            ],
+            "rpe": [
+              7.5,
+              8.0
+            ]
+          },
+          {
+            "week": 4,
+            "phase": "Expansão",
+            "emphasis": "Acúmulo de séries",
+            "volume_sets_per_muscle": [
+              11,
+              13
+            ],
+            "reps_compound": [
+              8,
+              12
+            ],
+            "reps_isolation": [
+              12,
+              15
+            ],
+            "rir": [
+              2,
+              3
+            ],
+            "rpe": [
+              8.0,
+              8.0
+            ]
+          },
+          {
+            "week": 5,
+            "phase": "Acúmulo",
+            "emphasis": "Volume e densidade",
+            "volume_sets_per_muscle": [
+              12,
+              14
+            ],
+            "reps_compound": [
+              10,
+              12
+            ],
+            "reps_isolation": [
+              15,
+              20
+            ],
+            "rir": [
+              2,
+              3
+            ],
+            "rpe": [
+              8.0,
+              8.0
+            ]
+          },
+          {
+            "week": 6,
+            "phase": "Acúmulo",
+            "emphasis": "Resistência / estresse metabólico",
+            "volume_sets_per_muscle": [
+              14,
+              16
+            ],
+            "reps_compound": [
+              12,
+              15
+            ],
+            "reps_isolation": [
+              15,
+              20
+            ],
+            "rir": [
+              2,
+              2
+            ],
+            "rpe": [
+              8.0,
+              8.5
+            ]
+          },
+          {
+            "week": 7,
+            "phase": "Pico metabólico",
+            "emphasis": "Fechamento de volume",
+            "volume_sets_per_muscle": [
+              14,
+              16
+            ],
+            "reps_compound": [
+              12,
+              15
+            ],
+            "reps_isolation": [
+              15,
+              20
+            ],
+            "rir": [
+              1,
+              2
+            ],
+            "rpe": [
+              8.5,
+              9.0
+            ]
+          },
+          {
+            "week": 8,
+            "phase": "Deload",
+            "emphasis": "Descarga e prontidão",
+            "volume_sets_per_muscle": [
+              5,
+              6
+            ],
+            "reps_compound": [
+              10,
+              12
+            ],
+            "reps_isolation": [
+              12,
+              15
+            ],
+            "rir": [
+              3,
+              4
+            ],
+            "rpe": [
+              6.0,
+              7.0
+            ]
+          }
+        ]
+      }
+    }
+  }
+}

@@ -234,6 +234,42 @@ export interface WorkoutSplit {
   exercises: ExerciseItem[];
 }
 
+export type PeriodizationModelKey = 'linear' | 'block' | 'reverse';
+export type PeriodizationCycleKey = '4_weeks' | '6_weeks' | '8_weeks';
+export type TrainingLevelKey = 'iniciante' | 'intermediario' | 'avancado';
+export type TrainingGoalType =
+  | 'Hipertrofia'
+  | 'Emagrecimento'
+  | 'Resistência Muscular'
+  | 'Força';
+
+export interface WorkoutPeriodizationMetadata {
+  cycleGroupId: string;
+  baseProgramName: string;
+  modelKey: PeriodizationModelKey;
+  modelName: string;
+  cycleKey: PeriodizationCycleKey;
+  weekNumber: number;
+  totalWeeks: number;
+  phaseLabel: string;
+  emphasis?: string;
+  notes?: string;
+  volumeMultiplier: number;
+  targetRir: string;
+  targetRpe: string;
+  repsCompound: string;
+  repsIsolation: string;
+  level: TrainingLevelKey;
+  frequencyPerWeek: number;
+  priorityMuscles: MuscleGroup[];
+  selectedEquipments: string[];
+  guidelines?: {
+    compounds_vs_isolations: string;
+    load_progression: string;
+    readiness_autoregulation: string;
+  };
+}
+
 export interface WorkoutProgram {
   id: string;
   clientId: string;
@@ -244,6 +280,7 @@ export interface WorkoutProgram {
   splits: WorkoutSplit[]; // Treinos vinculados aos dias da semana
   weekDays?: number[]; // Para compatibilidade retroativa
   exercises?: ExerciseItem[]; // Para compatibilidade retroativa
+  periodization?: WorkoutPeriodizationMetadata;
   createdAt: string;
 }
 
@@ -639,6 +676,14 @@ export interface DietItemSubstitution {
   nutrients: NutrientProfile;
 }
 
+export interface DietMealRecipeSnapshot {
+  prepTimeMinutes: number;
+  servingWeightG: number;
+  servings: number;
+  ingredients: string[];
+  instructions: string[];
+}
+
 export interface DietMealItem {
   id: string;
   sourceType: 'food' | 'recipe';
@@ -651,6 +696,7 @@ export interface DietMealItem {
   gramsEquivalent: number;
   nutrients: NutrientProfile;
   notes?: string;
+  recipeSnapshot?: DietMealRecipeSnapshot;
   substitutions: DietItemSubstitution[];
 }
 

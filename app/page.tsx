@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   MainNavSection,
   Client,
@@ -44,6 +44,7 @@ import { useInactivitySync } from '@/hooks/useInactivitySync';
 import { motion, AnimatePresence } from 'motion/react';
 
 export default function Home() {
+  const mainScrollRef = useRef<HTMLElement | null>(null);
   const [currentSection, setCurrentSection] = useState<MainNavSection>('agenda');
 
   // Role & Student Portal states
@@ -436,6 +437,22 @@ export default function Home() {
     }
   };
 
+  const handleSaveWorkoutsBatch = (newWorkouts: WorkoutProgram[]) => {
+    if (!newWorkouts || newWorkouts.length === 0) return;
+    setWorkouts((prevWorkouts) => {
+      const byId = new Map<string, WorkoutProgram>();
+      prevWorkouts.forEach((w) => byId.set(w.id, w));
+      newWorkouts.forEach((w) => byId.set(w.id, w));
+
+      const newIds = new Set(newWorkouts.map((w) => w.id));
+      const existingOthers = prevWorkouts.filter((w) => !newIds.has(w.id));
+      const updated = [...newWorkouts, ...existingOthers];
+      storage.saveWorkouts(updated);
+      return updated;
+    });
+    cloudSync.syncWorkoutsBatch(newWorkouts);
+  };
+
   const handleDeleteWorkout = (workoutId: string) => {
     const updated = workouts.filter((w) => w.id !== workoutId);
     setWorkouts(updated);
@@ -718,46 +735,52 @@ export default function Home() {
   }
 
   return (
-    <div className="min-h-[100dvh] bg-slate-950 text-slate-100 flex flex-col items-center w-full transition-all">
-      <div className="w-full max-w-none flex-1 flex flex-col transition-all relative">
-        {/* Global Header */}
-        <Header
-          activeClientName={
-            currentSection === 'execucao' ? activeClient?.name : undefined
+    <div
+      data-app-shell="true"
+      className="fixed inset-0 w-full bg-slate-950 text-slate-100 flex flex-col overflow-hidden"
+    >
+      {/* Global Header */}
+      <Header
+        activeClientName={
+          currentSection === 'execucao' ? activeClient?.name : undefined
+        }
+        currentUser={currentUser}
+        trainerProfile={trainerProfile}
+        onOpenTrainerProfile={() => {
+          if (!isStudentAccountLocked) {
+            setIsTrainerProfileModalOpen(true);
           }
-          currentUser={currentUser}
-          trainerProfile={trainerProfile}
-          onOpenTrainerProfile={() => {
-            if (!isStudentAccountLocked) {
-              setIsTrainerProfileModalOpen(true);
-            }
-          }}
-          onOpenStudentSettings={() => {
-            setIsStudentSettingsModalOpen(true);
-          }}
-          appRole={isStudentAccountLocked ? 'student' : appRole}
-          onChangeRole={isStudentAccountLocked ? undefined : handleChangeRole}
-          isStudentAccountLocked={isStudentAccountLocked}
-          clients={clients}
-          activeStudentId={effectiveStudent?.id}
-          onSelectStudentId={isStudentAccountLocked ? undefined : handleSelectStudentId}
-          onLogout={async () => {
-            try {
-              setIsStudentSettingsModalOpen(false);
-              cloudSync.unsubscribe();
-              storage.saveStudentSession(null);
-              storage.setActiveAccountScope(null);
-              setStudentSession(null);
-              await logoutUser();
-              setCurrentUser(null);
-            } catch (e) {
-              console.error('Logout error:', e);
-            }
-          }}
-        />
+        }}
+        onOpenStudentSettings={() => {
+          setIsStudentSettingsModalOpen(true);
+        }}
+        appRole={isStudentAccountLocked ? 'student' : appRole}
+        onChangeRole={isStudentAccountLocked ? undefined : handleChangeRole}
+        isStudentAccountLocked={isStudentAccountLocked}
+        clients={clients}
+        activeStudentId={effectiveStudent?.id}
+        onSelectStudentId={isStudentAccountLocked ? undefined : handleSelectStudentId}
+        scrollContainerRef={mainScrollRef}
+        onLogout={async () => {
+          try {
+            setIsStudentSettingsModalOpen(false);
+            cloudSync.unsubscribe();
+            storage.saveStudentSession(null);
+            storage.setActiveAccountScope(null);
+            setStudentSession(null);
+            await logoutUser();
+            setCurrentUser(null);
+          } catch (e) {
+            console.error('Logout error:', e);
+          }
+        }}
+      />
 
-        {/* Main Section Content with Safe-Area Clearance */}
-        <main className="flex-1 pt-3 sm:pt-5 lg:pt-6 pl-[max(0.75rem,var(--sal))] pr-[max(0.75rem,var(--sar))] sm:px-5 lg:px-6 pb-[calc(5.75rem+var(--sab))] sm:pb-32 overflow-y-auto w-full min-w-0">
+      {/* Main Section Content with Safe-Area Clearance */}
+      <main
+        ref={mainScrollRef}
+        className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-y-contain pt-3 sm:pt-5 lg:pt-6 pl-[max(0.75rem,var(--sal))] pr-[max(0.75rem,var(--sar))] sm:px-5 lg:px-6 pb-20 sm:pb-24 w-full min-w-0"
+      >
           {(isStudentAccountLocked || appRole === 'student') ? (
             /* VISÃO DO ALUNO (PORTAL DE RECEBIMENTO E EXECUÇÃO) */
             !effectiveStudent ? (
@@ -936,6 +959,7 @@ export default function Home() {
                     workouts={workouts}
                     preSelectedClientId={preSelectedClientId}
                     onSaveWorkout={handleSaveWorkout}
+                    onSaveWorkoutsBatch={handleSaveWorkoutsBatch}
                     onDeleteWorkout={handleDeleteWorkout}
                     onStartExecution={handleStartExecutionFromBuilder}
                     onNavigateToClients={() => setCurrentSection('cliente')}
@@ -959,6 +983,7 @@ export default function Home() {
                     activeWorkout={activeWorkoutForExecution}
                     calendarEvents={calendarEvents}
                     onSelectWorkout={(w) => setActiveWorkoutForExecution(w)}
+                    onSaveWorkoutsBatch={handleSaveWorkoutsBatch}
                     onNavigateToClients={() => setCurrentSection('cliente')}
                     onNavigateToCreateWorkout={(clientId) => {
                       setPreSelectedClientId(clientId);
@@ -984,7 +1009,7 @@ export default function Home() {
           </div>
         )}
 
-        {/* Fixed Touch-Friendly Bottom Navigation Bar */}
+        {/* Viewport-Pinned Touch-Friendly Bottom Navigation Bar */}
         <BottomNav
           appRole={isStudentAccountLocked ? 'student' : appRole}
           studentSection={studentSection}
@@ -993,6 +1018,7 @@ export default function Home() {
               setExecutionNavTrigger((prev) => prev + 1);
             }
             setStudentSection(sec);
+            mainScrollRef.current?.scrollTo({ top: 0 });
           }}
           currentSection={currentSection}
           onSelectSection={(sec) => {
@@ -1013,6 +1039,7 @@ export default function Home() {
               setExecutionNavTrigger((prev) => prev + 1);
             }
             setCurrentSection(sec);
+            mainScrollRef.current?.scrollTo({ top: 0 });
           }}
           hasActiveSession={hasActiveRunningSession}
         />
@@ -1070,7 +1097,6 @@ export default function Home() {
             }}
           />
         )}
-      </div>
     </div>
   );
 }
