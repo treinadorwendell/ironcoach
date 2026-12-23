@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useMemo, useSyncExternalStore } from 'react';
+import React, { useState, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import {
   ResponsiveContainer,
@@ -167,31 +167,25 @@ export const SeriesHistoryModal: React.FC<SeriesHistoryModalProps> = ({
     pse: true,
   });
 
-  const storeKey = useSyncExternalStore(
-    (callback) => {
-      window.addEventListener('ironcoach:data-synced', callback);
-      window.addEventListener('storage', callback);
-      return () => {
-        window.removeEventListener('ironcoach:data-synced', callback);
-        window.removeEventListener('storage', callback);
-      };
-    },
-    () => {
-      if (typeof window === 'undefined') return '';
-      return (
-        (localStorage.getItem('ironcoach_completed_workouts_v1') || '') +
-        (localStorage.getItem('ironcoach_exercise_finished_snapshots_v1') || '')
-      );
-    },
-    () => ''
-  );
+  const [syncVersion, setSyncVersion] = useState(0);
+
+  React.useEffect(() => {
+    if (!isOpen) return;
+    const bump = () => setSyncVersion((v) => v + 1);
+    window.addEventListener('ironcoach:data-synced', bump);
+    window.addEventListener('storage', bump);
+    return () => {
+      window.removeEventListener('ironcoach:data-synced', bump);
+      window.removeEventListener('storage', bump);
+    };
+  }, [isOpen]);
 
   // Query historical data strictly for this specific series from finished exercises ("Concluir e Recolher")
   const seriesData = useMemo(() => {
     if (!isOpen || !exerciseName) return [];
-    void storeKey;
+    void syncVersion;
     return storage.getSeriesHistory(exerciseName, activeSetNumber, clientId);
-  }, [isOpen, exerciseName, activeSetNumber, clientId, storeKey]);
+  }, [isOpen, exerciseName, activeSetNumber, clientId, syncVersion]);
 
   const hasHistory = seriesData.length > 0;
 

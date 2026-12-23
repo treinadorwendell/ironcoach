@@ -1248,7 +1248,10 @@ export const storage = {
                   if (registeredKeys.has(dedupKey)) return;
                   registeredKeys.add(dedupKey);
 
-                  const reps = Number(s.completedReps) || Number(s.targetReps) || 10;
+                  const fallbackZoneReps = s.repZone ? parseInt(s.repZone, 10) : 0;
+                  const reps =
+                    Number(s.completedReps) ||
+                    (Number.isFinite(fallbackZoneReps) && fallbackZoneReps > 0 ? fallbackZoneReps : 10);
                   const w = typeof s.weightKg === 'number' && !isNaN(s.weightKg) ? s.weightKg : 0;
                   const vol = w * reps;
                   const pseVal = typeof s.pse === 'number' ? s.pse : null;

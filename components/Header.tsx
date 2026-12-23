@@ -32,10 +32,21 @@ interface HeaderProps {
 
 const COMPACT_VIEWPORT_QUERY = '(max-width: 1023px)';
 const AUTO_HIDE_DELAY_MS = 3000;
-const TOP_EDGE_TOLERANCE_PX = 8;
-const UPWARD_SWIPE_MIN_PX = 32;
-const UPWARD_SWIPE_MAX_DURATION_MS = 650;
-const DOUBLE_SWIPE_WINDOW_MS = 900;
+const HOLD_ACTIVATION_MS = 3000;
+const TOP_EDGE_TOLERANCE_PX = 10;
+const PULL_DOWN_THRESHOLD_PX = 36;
+const PULL_CANCEL_THRESHOLD_PX = 16;
+
+interface PullHoldGesture {
+  source: 'touch' | 'pointer';
+  pointerId?: number;
+  startX: number;
+  startY: number;
+  blocked: boolean;
+  holdArmed: boolean;
+  holdAnchorY: number | null;
+  revealed: boolean;
+}
 
 export const Header: React.FC<HeaderProps> = ({
   activeClientName,
@@ -54,15 +65,11 @@ export const Header: React.FC<HeaderProps> = ({
   const [isCompactVisible, setIsCompactVisible] = useState(true);
   const headerRef = useRef<HTMLElement | null>(null);
   const hideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const holdTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isInteractingRef = useRef(false);
-  const firstUpSwipeRef = useRef<{ timestamp: number } | null>(null);
-  const touchStartRef = useRef<{
-    x: number;
-    y: number;
-    time: number;
-    startedAtTop: boolean;
-    blocked: boolean;
-  } | null>(null);
+  const isCloudOverlayOpenRef = useRef(false);
+  const isPwaOverlayOpenRef = useRef(false);
+  const pullGestureRef = useRef<PullHoldGesture | null>(null);
 
   const clearHideTimer = useCallback(() => {
     if (hideTimerRef.current) {
@@ -71,34 +78,71 @@ export const Header: React.FC<HeaderProps> = ({
     }
   }, []);
 
+  const clearHoldTimer = useCallback(() => {
+    if (holdTimerRef.current) {
+      clearTimeout(holdTimerRef.current);
+      holdTimerRef.current = null;
+    }
+  }, []);
+
   const isCompactViewport = useCallback(() => {
     if (typeof window === 'undefined') return false;
     return window.matchMedia(COMPACT_VIEWPORT_QUERY).matches;
   }, []);
 
+  const isHeaderBusy = useCallback(() => {
+    return (
+      isInteractingRef.current ||
+      isCloudOverlayOpenRef.current ||
+      isPwaOverlayOpenRef.current
+    );
+  }, []);
+
   const scheduleAutoHide = useCallback(() => {
     clearHideTimer();
-    if (!isCompactViewport() || isInteractingRef.current) return;
+    if (!isCompactViewport() || isHeaderBusy()) return;
     hideTimerRef.current = setTimeout(() => {
-      if (isCompactViewport() && !isInteractingRef.current) {
+      if (isCompactViewport() && !isHeaderBusy()) {
         setIsCompactVisible(false);
       }
     }, AUTO_HIDE_DELAY_MS);
-  }, [clearHideTimer, isCompactViewport]);
+  }, [clearHideTimer, isCompactViewport, isHeaderBusy]);
 
-  const revealHeaderTemporarily = useCallback(() => {
-    if (!isCompactViewport()) return;
-    setIsCompactVisible(true);
-    scheduleAutoHide();
-  }, [isCompactViewport, scheduleAutoHide]);
+  const handleCloudOverlayChange = useCallback(
+    (open: boolean) => {
+      const prev = isCloudOverlayOpenRef.current;
+      isCloudOverlayOpenRef.current = open;
+      if (!isCompactViewport()) return;
+      if (open) {
+        clearHideTimer();
+        setIsCompactVisible(true);
+      } else if (prev) {
+        scheduleAutoHide();
+      }
+    },
+    [clearHideTimer, isCompactViewport, scheduleAutoHide]
+  );
 
-  const getCurrentScrollTop = useCallback(() => {
-    const winTop =
-      typeof window !== 'undefined'
-        ? Math.max(window.scrollY || 0, document.documentElement.scrollTop || 0)
-        : 0;
+  const handlePwaOverlayChange = useCallback(
+    (open: boolean) => {
+      const prev = isPwaOverlayOpenRef.current;
+      isPwaOverlayOpenRef.current = open;
+      if (!isCompactViewport()) return;
+      if (open) {
+        clearHideTimer();
+        setIsCompactVisible(true);
+      } else if (prev) {
+        scheduleAutoHide();
+      }
+    },
+    [clearHideTimer, isCompactViewport, scheduleAutoHide]
+  );
+
+  const isAtTopEdge = useCallback(() => {
+    if (typeof window === 'undefined') return false;
+    const winTop = Math.max(window.scrollY || 0, document.documentElement.scrollTop || 0);
     const containerTop = scrollContainerRef?.current?.scrollTop || 0;
-    return Math.max(winTop, containerTop);
+    return Math.max(winTop, containerTop) <= TOP_EDGE_TOLERANCE_PX;
   }, [scrollContainerRef]);
 
   const isInsideOtherFixedOrScrolledElement = useCallback(
@@ -116,12 +160,21 @@ export const Header: React.FC<HeaderProps> = ({
         if (node === headerRef.current) return false;
         if (node.classList.contains('BottomNav')) return true;
         if (node.hasAttribute('data-app-shell')) return false;
-        if (node.scrollTop > TOP_EDGE_TOLERANCE_PX) return true;
         if (node.getAttribute('role') === 'dialog') return true;
-        const pos = window.getComputedStyle(node).position;
-        if (pos === 'fixed' && !node.classList.contains('Header')) {
+
+        const style = window.getComputedStyle(node);
+        if (style.position === 'fixed' && !node.classList.contains('Header')) {
           return true;
         }
+
+        // Ignora contêineres roláveis internos que ainda não atingiram o próprio topo
+        if (
+          (style.overflowY === 'auto' || style.overflowY === 'scroll') &&
+          node.scrollTop > TOP_EDGE_TOLERANCE_PX
+        ) {
+          return true;
+        }
+
         node = node.parentElement;
       }
       return false;
@@ -139,9 +192,127 @@ export const Header: React.FC<HeaderProps> = ({
       scheduleAutoHide();
     }
 
+    const cancelActiveGesture = () => {
+      const active = pullGestureRef.current;
+      clearHoldTimer();
+      pullGestureRef.current = null;
+      if (active?.revealed) {
+        scheduleAutoHide();
+      }
+    };
+
+    const startPullGesture = (
+      source: 'touch' | 'pointer',
+      x: number,
+      y: number,
+      target: EventTarget | null,
+      pointerId?: number
+    ) => {
+      cancelActiveGesture();
+      if (!mq.matches) return;
+
+      const isBlockedFormControl =
+        source === 'pointer' &&
+        target instanceof HTMLElement &&
+        Boolean(target.closest('input, textarea, select, option'));
+
+      pullGestureRef.current = {
+        source,
+        pointerId,
+        startX: x,
+        startY: y,
+        blocked: isBlockedFormControl || isInsideOtherFixedOrScrolledElement(target),
+        holdArmed: false,
+        holdAnchorY: null,
+        revealed: false,
+      };
+    };
+
+    const updatePullGesture = (
+      source: 'touch' | 'pointer',
+      x: number,
+      y: number,
+      pointerId?: number
+    ) => {
+      const gesture = pullGestureRef.current;
+      if (!gesture || gesture.source !== source) return;
+      if (pointerId !== undefined && gesture.pointerId !== pointerId) return;
+      if (!mq.matches || gesture.blocked || gesture.revealed) {
+        return;
+      }
+
+      if (!isAtTopEdge()) {
+        if (gesture.holdArmed) {
+          clearHoldTimer();
+          gesture.holdArmed = false;
+          gesture.holdAnchorY = null;
+        }
+        return;
+      }
+
+      // Arraste de cima para baixo (dedo desce na tela no topo máximo)
+      const downwardDelta = y - gesture.startY;
+      const horizontalDelta = Math.abs(x - gesture.startX);
+
+      if (!gesture.holdArmed) {
+        if (
+          downwardDelta >= PULL_DOWN_THRESHOLD_PX &&
+          downwardDelta > horizontalDelta * 1.25
+        ) {
+          gesture.holdArmed = true;
+          gesture.holdAnchorY = y;
+          clearHoldTimer();
+          holdTimerRef.current = setTimeout(() => {
+            holdTimerRef.current = null;
+            if (
+              !mq.matches ||
+              pullGestureRef.current !== gesture ||
+              !gesture.holdArmed ||
+              !isAtTopEdge()
+            ) {
+              return;
+            }
+            gesture.holdArmed = false;
+            gesture.holdAnchorY = null;
+            gesture.revealed = true;
+            // Exibe diretamente ao completar 3s e aguarda soltar o toque para contar os 3s de recolhimento
+            clearHideTimer();
+            setIsCompactVisible(true);
+          }, HOLD_ACTIVATION_MS);
+        }
+      } else {
+        const pulledBackFromAnchor =
+          gesture.holdAnchorY !== null &&
+          gesture.holdAnchorY - y > PULL_CANCEL_THRESHOLD_PX;
+        const pulledBackUp =
+          downwardDelta < PULL_CANCEL_THRESHOLD_PX || pulledBackFromAnchor;
+        const driftedHorizontally =
+          horizontalDelta > Math.max(downwardDelta * 1.25, 60);
+        if (pulledBackUp || driftedHorizontally) {
+          clearHoldTimer();
+          gesture.holdArmed = false;
+          gesture.holdAnchorY = null;
+        }
+      }
+    };
+
+    const endPullGesture = (source: 'touch' | 'pointer', pointerId?: number) => {
+      const gesture = pullGestureRef.current;
+      if (!gesture || gesture.source !== source) return;
+      if (pointerId !== undefined && gesture.pointerId !== pointerId) return;
+
+      const wasRevealed = gesture.revealed;
+      clearHoldTimer();
+      pullGestureRef.current = null;
+
+      if (wasRevealed && mq.matches) {
+        scheduleAutoHide();
+      }
+    };
+
     const handleMediaChange = (e: MediaQueryListEvent) => {
-      firstUpSwipeRef.current = null;
-      touchStartRef.current = null;
+      clearHoldTimer();
+      pullGestureRef.current = null;
       if (e.matches) {
         setIsCompactVisible(true);
         scheduleAutoHide();
@@ -153,83 +324,100 @@ export const Header: React.FC<HeaderProps> = ({
 
     const handleTouchStart = (e: TouchEvent) => {
       if (!mq.matches || e.touches.length !== 1) {
-        touchStartRef.current = null;
+        cancelActiveGesture();
         return;
       }
       const t = e.touches[0];
-      touchStartRef.current = {
-        x: t.clientX,
-        y: t.clientY,
-        time: Date.now(),
-        startedAtTop: getCurrentScrollTop() <= TOP_EDGE_TOLERANCE_PX,
-        blocked: isInsideOtherFixedOrScrolledElement(e.target),
-      };
+      startPullGesture('touch', t.clientX, t.clientY, e.target);
     };
 
-    const handleTouchEnd = (e: TouchEvent) => {
-      const start = touchStartRef.current;
-      touchStartRef.current = null;
-      if (!mq.matches || !start || start.blocked || e.changedTouches.length === 0) {
-        firstUpSwipeRef.current = null;
+    const handleTouchMove = (e: TouchEvent) => {
+      if (!mq.matches || e.touches.length !== 1) {
+        cancelActiveGesture();
         return;
       }
+      const t = e.touches[0];
+      updatePullGesture('touch', t.clientX, t.clientY);
+    };
 
-      const endTouch = e.changedTouches[0];
-      const now = Date.now();
-      const upwardDelta = start.y - endTouch.clientY;
-      const horizontalDelta = Math.abs(endTouch.clientX - start.x);
-      const duration = now - start.time;
+    const handleTouchEnd = () => {
+      endPullGesture('touch');
+    };
 
-      const isValidUpwardSwipe =
-        upwardDelta >= UPWARD_SWIPE_MIN_PX &&
-        upwardDelta > horizontalDelta * 1.35 &&
-        duration <= UPWARD_SWIPE_MAX_DURATION_MS;
+    const handlePointerDown = (e: PointerEvent) => {
+      if (e.pointerType === 'touch' || e.button !== 0 || !mq.matches) return;
+      startPullGesture('pointer', e.clientX, e.clientY, e.target, e.pointerId);
+    };
 
-      if (!isValidUpwardSwipe) {
-        firstUpSwipeRef.current = null;
-        return;
-      }
+    const handlePointerMove = (e: PointerEvent) => {
+      if (e.pointerType === 'touch' || !mq.matches) return;
+      updatePullGesture('pointer', e.clientX, e.clientY, e.pointerId);
+    };
 
-      // Segundo deslize consecutivo para cima dentro da janela -> reexibe a barra por 3s
-      if (
-        firstUpSwipeRef.current &&
-        now - firstUpSwipeRef.current.timestamp <= DOUBLE_SWIPE_WINDOW_MS
-      ) {
-        firstUpSwipeRef.current = null;
-        revealHeaderTemporarily();
-        return;
-      }
+    const handlePointerUpOrCancel = (e: PointerEvent) => {
+      if (e.pointerType === 'touch') return;
+      endPullGesture('pointer', e.pointerId);
+    };
 
-      // Primeiro deslize para cima só conta se iniciado no topo máximo da página
-      if (start.startedAtTop) {
-        firstUpSwipeRef.current = { timestamp: now };
-      } else {
-        firstUpSwipeRef.current = null;
+    const handleScroll = () => {
+      const gesture = pullGestureRef.current;
+      if (gesture && !gesture.revealed && !isAtTopEdge()) {
+        clearHoldTimer();
+        gesture.holdArmed = false;
+        gesture.holdAnchorY = null;
       }
     };
 
-    const handleTouchCancel = () => {
-      touchStartRef.current = null;
-      firstUpSwipeRef.current = null;
+    const handleDragStart = (e: DragEvent) => {
+      const gesture = pullGestureRef.current;
+      if (gesture && gesture.source === 'pointer' && !gesture.blocked) {
+        e.preventDefault();
+      }
+    };
+
+    const handleVisibilityOrBlur = () => {
+      if (document.hidden) {
+        cancelActiveGesture();
+      }
     };
 
     mq.addEventListener('change', handleMediaChange);
     window.addEventListener('touchstart', handleTouchStart, { passive: true });
+    window.addEventListener('touchmove', handleTouchMove, { passive: true });
     window.addEventListener('touchend', handleTouchEnd, { passive: true });
-    window.addEventListener('touchcancel', handleTouchCancel, { passive: true });
+    window.addEventListener('touchcancel', handleTouchEnd, { passive: true });
+    window.addEventListener('pointerdown', handlePointerDown, { passive: true });
+    window.addEventListener('pointermove', handlePointerMove, { passive: true });
+    window.addEventListener('pointerup', handlePointerUpOrCancel, { passive: true });
+    window.addEventListener('pointercancel', handlePointerUpOrCancel, { passive: true });
+    window.addEventListener('dragstart', handleDragStart);
+    window.addEventListener('scroll', handleScroll, { passive: true, capture: true });
+    window.addEventListener('blur', cancelActiveGesture);
+    document.addEventListener('visibilitychange', handleVisibilityOrBlur);
 
     return () => {
       clearHideTimer();
+      clearHoldTimer();
+      pullGestureRef.current = null;
       mq.removeEventListener('change', handleMediaChange);
       window.removeEventListener('touchstart', handleTouchStart);
+      window.removeEventListener('touchmove', handleTouchMove);
       window.removeEventListener('touchend', handleTouchEnd);
-      window.removeEventListener('touchcancel', handleTouchCancel);
+      window.removeEventListener('touchcancel', handleTouchEnd);
+      window.removeEventListener('pointerdown', handlePointerDown);
+      window.removeEventListener('pointermove', handlePointerMove);
+      window.removeEventListener('pointerup', handlePointerUpOrCancel);
+      window.removeEventListener('pointercancel', handlePointerUpOrCancel);
+      window.removeEventListener('dragstart', handleDragStart);
+      window.removeEventListener('scroll', handleScroll, true);
+      window.removeEventListener('blur', cancelActiveGesture);
+      document.removeEventListener('visibilitychange', handleVisibilityOrBlur);
     };
   }, [
     clearHideTimer,
-    getCurrentScrollTop,
+    clearHoldTimer,
+    isAtTopEdge,
     isInsideOtherFixedOrScrolledElement,
-    revealHeaderTemporarily,
     scheduleAutoHide,
   ]);
 
@@ -277,6 +465,14 @@ export const Header: React.FC<HeaderProps> = ({
   const isTrainer = !isStudentAccountLocked && appRole === 'trainer';
   const handleLogoClick = isTrainer ? onOpenTrainerProfile : onOpenStudentSettings;
 
+  // Se o seletor de aluno for desmontado enquanto estava focado, garante que o recolhimento volte a funcionar
+  useEffect(() => {
+    if (isTrainer && isInteractingRef.current) {
+      isInteractingRef.current = false;
+      scheduleAutoHide();
+    }
+  }, [isTrainer, scheduleAutoHide]);
+
   return (
     <header
       ref={headerRef}
@@ -300,13 +496,13 @@ export const Header: React.FC<HeaderProps> = ({
           {/* Barra principal do cabeçalho posicionada abaixo da área segura do iOS (Notch / Dynamic Island) */}
           <nav
             aria-label="Cabeçalho principal"
-            className="w-full flex items-center justify-between gap-2 sm:gap-3 pl-[max(0.75rem,var(--sal))] pr-[max(0.75rem,var(--sar))] sm:pl-[max(1.25rem,var(--sal))] sm:pr-[max(1.25rem,var(--sar))] lg:pl-[max(1.5rem,var(--sal))] lg:pr-[max(1.5rem,var(--sar))] py-2.5 sm:py-3"
+            className="w-full flex items-center justify-between gap-1.5 min-[390px]:gap-2 sm:gap-3 pl-[max(0.625rem,var(--sal))] pr-[max(0.625rem,var(--sar))] sm:pl-[max(1.25rem,var(--sal))] sm:pr-[max(1.25rem,var(--sar))] lg:pl-[max(1.5rem,var(--sal))] lg:pr-[max(1.5rem,var(--sar))] py-2 sm:py-3"
           >
         {/* Brand & Profile / Settings trigger */}
         <button
           type="button"
           onClick={handleLogoClick}
-          className={`flex items-center gap-2 sm:gap-3 min-w-0 min-h-[44px] py-0.5 rounded-2xl text-left ${
+          className={`flex-1 flex items-center gap-2 sm:gap-3 min-w-0 min-h-[44px] py-0.5 rounded-2xl text-left ${
             handleLogoClick ? 'cursor-pointer group select-none' : ''
           }`}
           title={
@@ -317,10 +513,10 @@ export const Header: React.FC<HeaderProps> = ({
         >
           <div className="relative flex-shrink-0">
             <div
-              className={`w-9 h-9 sm:w-10 sm:h-10 lg:w-11 lg:h-11 rounded-2xl overflow-hidden flex items-center justify-center  transition ${
+              className={`w-8 h-8 min-[380px]:w-9 min-[380px]:h-9 sm:w-10 sm:h-10 lg:w-11 lg:h-11 rounded-xl sm:rounded-2xl overflow-hidden flex items-center justify-center transition ${
                 isTrainer
-                  ? 'bg-emerald-600  group-hover:scale-105'
-                  : 'bg-cyan-600  group-hover:scale-105'
+                  ? 'bg-emerald-600 group-hover:scale-105'
+                  : 'bg-cyan-600 group-hover:scale-105'
               }`}
             >
               {trainerProfile?.logoDataUrl ? (
@@ -330,18 +526,18 @@ export const Header: React.FC<HeaderProps> = ({
                   className="w-full h-full object-cover"
                 />
               ) : (
-                <Dumbbell className="w-4.5 h-4.5 sm:w-5 sm:h-5 text-white" />
+                <Dumbbell className="w-4 h-4 min-[380px]:w-4.5 min-[380px]:h-4.5 sm:w-5 sm:h-5 text-white" />
               )}
             </div>
             {!isTrainer && (
-              <span className="absolute -bottom-1 -right-1 w-4 h-4 sm:w-4.5 sm:h-4.5 rounded-full bg-slate-900 border border-slate-800 text-cyan-400 flex items-center justify-center  group-hover:bg-cyan-500 group-hover:text-slate-950 transition">
+              <span className="absolute -bottom-1 -right-1 w-4 h-4 sm:w-4.5 sm:h-4.5 rounded-full bg-slate-900 border border-slate-800 text-cyan-400 flex items-center justify-center group-hover:bg-cyan-500 group-hover:text-slate-950 transition">
                 <Settings className="w-2.5 h-2.5 sm:w-3 sm:h-3" />
               </span>
             )}
           </div>
-          <div className="min-w-0">
-            <div className="flex items-center gap-1.5">
-              <span className="font-extrabold text-sm sm:text-base lg:text-lg tracking-tight text-white leading-tight whitespace-nowrap group-hover:text-cyan-300 transition">
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <span className="font-extrabold text-[13px] min-[380px]:text-sm sm:text-base lg:text-lg tracking-tight text-white leading-tight truncate group-hover:text-cyan-300 transition">
                 IronCoach
               </span>
               {!isTrainer && (
@@ -350,7 +546,7 @@ export const Header: React.FC<HeaderProps> = ({
                 </span>
               )}
             </div>
-            <p className="text-[10px] sm:text-xs text-slate-400 truncate max-w-[130px] min-[390px]:max-w-[155px] min-[414px]:max-w-[180px] sm:max-w-xs">
+            <p className="text-[10px] sm:text-xs text-slate-400 truncate max-w-full">
               {!isTrainer ? (
                 <span>
                   {currentStudent ? (
@@ -372,7 +568,7 @@ export const Header: React.FC<HeaderProps> = ({
                   Aluno: <strong className="text-emerald-400 font-semibold">{activeClientName}</strong>
                 </span>
               ) : trainerDisplayName ? (
-                <span className="truncate inline-block text-emerald-400 font-semibold">
+                <span className="truncate inline-block max-w-full text-emerald-400 font-semibold">
                   {trainerDisplayName}
                 </span>
               ) : (
@@ -383,46 +579,48 @@ export const Header: React.FC<HeaderProps> = ({
         </button>
 
         {/* Center/Right: Trainer Preview Switcher (hidden for locked Student login) + Cloud Sync/Offline/PWA */}
-        <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+        <div className="flex items-center gap-1 min-[380px]:gap-1.5 sm:gap-2.5 shrink-0">
           {!isStudentAccountLocked && onChangeRole && (
-            <div className="flex items-center gap-0.5 sm:gap-1 bg-slate-900/95 border border-slate-800 p-1 rounded-xl ">
+            <div className="flex items-center gap-0.5 sm:gap-1 bg-slate-900/95 border border-slate-800 p-0.5 sm:p-1 rounded-xl">
               <button
                 type="button"
                 onClick={() => onChangeRole('trainer')}
                 title="Painel Exclusivo do Treinador (Gestão Completa)"
-                className={`flex items-center gap-1 px-2 sm:px-2.5 py-1.5 min-h-[34px] rounded-lg text-[10px] sm:text-xs font-bold transition whitespace-nowrap cursor-pointer touch-manipulation ${
+                aria-label="Modo Treinador"
+                className={`flex items-center justify-center gap-1 px-1.5 min-[380px]:px-2 sm:px-2.5 py-1.5 min-h-[36px] rounded-lg text-[10px] sm:text-xs font-bold transition whitespace-nowrap cursor-pointer touch-manipulation ${
                   isTrainer
-                    ? 'bg-emerald-600 text-white  '
+                    ? 'bg-emerald-600 text-white'
                     : 'text-slate-400 hover:text-slate-200'
                 }`}
               >
                 <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-                <span>Treinador</span>
+                <span className="hidden min-[355px]:inline">Treinador</span>
               </button>
 
               <button
                 type="button"
                 onClick={() => onChangeRole('student')}
                 title="Pré-visualizar Visão do Aluno (Treino, Dieta e Progresso)"
-                className={`flex items-center gap-1 px-2 sm:px-2.5 py-1.5 min-h-[34px] rounded-lg text-[10px] sm:text-xs font-bold transition whitespace-nowrap cursor-pointer touch-manipulation ${
+                aria-label="Ver como Aluno"
+                className={`flex items-center justify-center gap-1 px-1.5 min-[380px]:px-2 sm:px-2.5 py-1.5 min-h-[36px] rounded-lg text-[10px] sm:text-xs font-bold transition whitespace-nowrap cursor-pointer touch-manipulation ${
                   !isTrainer
-                    ? 'bg-cyan-600 text-white  '
+                    ? 'bg-cyan-600 text-white'
                     : 'text-slate-400 hover:text-slate-200'
                 }`}
               >
                 <GraduationCap className="w-3.5 h-3.5 shrink-0" />
-                <span className="hidden min-[420px]:inline">Ver como Aluno</span>
-                <span className="inline min-[420px]:hidden">Aluno</span>
+                <span className="hidden min-[440px]:inline">Ver como Aluno</span>
+                <span className="hidden min-[355px]:inline min-[440px]:hidden">Aluno</span>
               </button>
             </div>
           )}
 
-          <div className="flex items-center gap-1.5 sm:gap-2">
-            <CloudSyncBadge />
+          <div className="flex items-center gap-1 min-[380px]:gap-1.5 sm:gap-2">
+            <CloudSyncBadge onOverlayOpenChange={handleCloudOverlayChange} />
             <OfflineIndicator />
           </div>
 
-          <PWAInstallButton />
+          <PWAInstallButton onOverlayOpenChange={handlePwaOverlayChange} />
         </div>
       </nav>
 

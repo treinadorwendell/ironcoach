@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useSyncExternalStore } from 'react';
+import React, { useEffect, useState } from 'react';
 import { storage } from '@/lib/storage';
 import { MessageSquare, Calendar, X, FileText } from 'lucide-react';
 
@@ -17,29 +17,27 @@ export const ExerciseCommentsHistoryModal: React.FC<ExerciseCommentsHistoryModal
   exerciseName,
   clientId,
 }) => {
-  const storeKey = useSyncExternalStore(
-    (callback) => {
-      window.addEventListener('ironcoach:data-synced', callback);
-      window.addEventListener('storage', callback);
-      return () => {
-        window.removeEventListener('ironcoach:data-synced', callback);
-        window.removeEventListener('storage', callback);
-      };
-    },
-    () => {
-      if (typeof window === 'undefined') return '';
-      return localStorage.getItem('ironcoach_exercise_comments_v1') || '';
-    },
-    () => ''
-  );
+  const [syncVersion, setSyncVersion] = useState(0);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const bump = () => setSyncVersion((v) => v + 1);
+    window.addEventListener('ironcoach:data-synced', bump);
+    window.addEventListener('storage', bump);
+    return () => {
+      window.removeEventListener('ironcoach:data-synced', bump);
+      window.removeEventListener('storage', bump);
+    };
+  }, [isOpen]);
 
   if (!isOpen) return null;
 
+  void syncVersion;
   const comments = storage.getExerciseComments(exerciseName, clientId);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 backdrop-blur-md p-3 sm:p-5 animate-in fade-in duration-200">
-      <div className="w-full max-w-xl h-full sm:h-auto sm:max-h-[85vh] flex flex-col sm:rounded-3xl bg-slate-900 border border-slate-700  overflow-hidden animate-in zoom-in-95 duration-150">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 backdrop-blur-md p-3 sm:p-5 pt-[max(0.75rem,var(--sat))] pb-[max(0.75rem,var(--sab))] animate-in fade-in duration-200">
+      <div className="w-full max-w-xl h-full sm:h-auto max-h-[calc(100dvh-var(--sat)-var(--sab)-1.5rem)] sm:max-h-[85dvh] flex flex-col rounded-2xl sm:rounded-3xl bg-slate-900 border border-slate-700 overflow-hidden animate-in zoom-in-95 duration-150">
         {/* Header */}
         <div className="p-4 sm:p-5 border-b border-slate-800 bg-slate-950/90 flex items-center justify-between shrink-0 gap-3">
           <div className="flex items-center gap-3 min-w-0">

@@ -577,12 +577,12 @@ export default function WorkoutPeriodizationGeneratorModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm flex items-end sm:items-center justify-center sm:p-4"
+      className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm flex items-end sm:items-center justify-center pt-[max(0.5rem,var(--sat))] sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-label="Gerador de Treino e Periodização"
     >
-      <div className="w-full max-w-5xl max-h-[96vh] sm:max-h-[92vh] bg-slate-950 border border-slate-800 rounded-t-3xl sm:rounded-2xl shadow-2xl flex flex-col overflow-hidden">
+      <div className="w-full max-w-5xl max-h-[94dvh] sm:max-h-[92dvh] bg-slate-950 border border-slate-800 rounded-t-3xl sm:rounded-2xl flex flex-col overflow-hidden pb-[var(--sab)] sm:pb-0">
         {/* Top Header */}
         <div className="px-4 sm:px-6 pt-4 pb-3 border-b border-slate-800/90 bg-slate-900/70 shrink-0">
           <div className="flex items-start justify-between gap-3">

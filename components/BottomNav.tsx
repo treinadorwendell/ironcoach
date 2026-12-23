@@ -105,10 +105,10 @@ export const BottomNav: React.FC<BottomNavProps> = ({
   return (
     <nav
       aria-label="Navegação principal"
-      className="BottomNav relative shrink-0 z-40 w-full bg-slate-950/95 backdrop-blur-xl border-t border-slate-800 pl-[max(0.5rem,var(--sal))] pr-[max(0.5rem,var(--sar))] sm:pl-[max(1.5rem,var(--sal))] sm:pr-[max(1.5rem,var(--sar))] lg:pl-[max(2.5rem,var(--sal))] lg:pr-[max(2.5rem,var(--sar))] pt-2 pb-[calc(var(--sab)+0.5rem)]"
+      className="BottomNav relative shrink-0 z-40 w-full min-h-[calc(70px+var(--sab))] flex items-center bg-slate-950/95 backdrop-blur-xl border-t border-slate-800 pl-[max(0.375rem,var(--sal))] pr-[max(0.375rem,var(--sar))] sm:pl-[max(1.5rem,var(--sal))] sm:pr-[max(1.5rem,var(--sar))] lg:pl-[max(2.5rem,var(--sal))] lg:pr-[max(2.5rem,var(--sar))] pt-1.5 pb-[calc(var(--sab)+0.375rem)]"
     >
       <div
-        className="max-w-6xl mx-auto grid items-stretch grid-cols-4 gap-1.5 sm:gap-2 lg:gap-3"
+        className="w-full max-w-6xl mx-auto grid items-stretch grid-cols-4 gap-1 sm:gap-2 lg:gap-3"
       >
         {items.map((item) => {
           const Icon = item.icon;
@@ -128,7 +128,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({
                 }
               }}
               whileTap={{ scale: 0.94 }}
-              className={`relative flex flex-col sm:flex-row sm:gap-2 lg:gap-2.5 items-center justify-center w-full min-w-0 pt-2.5 pb-1.5 sm:py-2.5 px-1 sm:px-2.5 lg:px-3 min-h-[54px] sm:min-h-[58px] lg:min-h-[62px] rounded-xl sm:rounded-2xl transition-colors touch-manipulation select-none cursor-pointer ${
+              className={`relative flex flex-col sm:flex-row sm:gap-2 lg:gap-2.5 items-center justify-center w-full min-w-0 pt-2 pb-1.5 sm:py-2 px-1 sm:px-2.5 lg:px-3 min-h-[52px] sm:min-h-[56px] lg:min-h-[58px] rounded-xl sm:rounded-2xl transition-colors touch-manipulation select-none cursor-pointer ${
                 isActive
                   ? 'text-white'
                   : 'text-slate-400 hover:text-slate-200'

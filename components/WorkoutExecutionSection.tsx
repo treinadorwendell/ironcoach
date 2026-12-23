@@ -4562,7 +4562,7 @@ export const WorkoutExecutionSection: React.FC<WorkoutExecutionSectionProps> = (
               exerciseName={targetEx.exerciseName}
               setNumber={targetSet.setNumber}
               subSetNumber={targetSub?.subSetNumber}
-              currentWeight={activeCurrentWeight}
+              currentWeight={activeCurrentWeight ?? null}
               lastWorkoutWeight={lastWorkoutWeight}
               onChangeWeight={handleUpdateWeightFromModal}
             />
@@ -4641,7 +4641,7 @@ export const WorkoutExecutionSection: React.FC<WorkoutExecutionSectionProps> = (
 
       {/* Toast Feedback ao clicar em Concluir e Recolher */}
       {exerciseFinishedToast && (
-        <div className="fixed bottom-[calc(5rem+var(--sab))] sm:bottom-20 left-1/2 -translate-x-1/2 z-50 bg-emerald-950/95 border border-slate-800 text-emerald-200 px-4 py-3 rounded-2xl  backdrop-blur-md flex items-center gap-2.5 text-xs font-bold animate-in fade-in slide-in-from-bottom-4 duration-200 max-w-[92vw]">
+        <div className="fixed bottom-[calc(5rem+var(--sab))] sm:bottom-[calc(5.25rem+var(--sab))] left-1/2 -translate-x-1/2 z-50 bg-emerald-950/95 border border-slate-800 text-emerald-200 px-4 py-3 rounded-2xl  backdrop-blur-md flex items-center gap-2.5 text-xs font-bold animate-in fade-in slide-in-from-bottom-4 duration-200 max-w-[92vw]">
           <div className="w-6 h-6 rounded-lg bg-emerald-500/20 text-emerald-400 flex items-center justify-center shrink-0 border border-slate-800">
             <Check className="w-3.5 h-3.5 stroke-[3]" />
           </div>

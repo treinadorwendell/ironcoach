@@ -226,7 +226,7 @@ export const RestCountdownTimer: React.FC<RestCountdownTimerProps> = ({
   const isFinished = timeLeft === 0;
 
   return (
-    <div className="fixed bottom-[calc(4.75rem+var(--sab))] sm:bottom-20 left-1/2 -translate-x-1/2 z-50 w-[94%] max-w-md animate-in slide-in-from-bottom-6 duration-200">
+    <div className="fixed bottom-[calc(4.75rem+var(--sab))] sm:bottom-[calc(5.25rem+var(--sab))] left-1/2 -translate-x-1/2 z-50 w-[94%] max-w-md animate-in slide-in-from-bottom-6 duration-200">
       <div
         className={`p-3.5 rounded-2xl border backdrop-blur-xl transition-colors ${
           isFinished

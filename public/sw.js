@@ -1,5 +1,5 @@
 // IronCoach PWA Service Worker - 100% Offline Support for Gym / Tablet
-const CACHE_NAME = 'ironcoach-pwa-v2';
+const CACHE_NAME = 'ironcoach-pwa-v3';
 const STATIC_ASSETS = [
   '/',
   '/manifest.json',
@@ -64,20 +64,22 @@ self.addEventListener('fetch', (event) => {
         return cachedResponse;
       }
 
-      return fetch(event.request).then((networkResponse) => {
-        if (
-          networkResponse &&
-          networkResponse.status === 200 &&
-          networkResponse.type === 'basic' &&
-          !url.pathname.startsWith('/_next/')
-        ) {
-          const responseToCache = networkResponse.clone();
-          caches.open(CACHE_NAME).then((cache) => {
-            cache.put(event.request, responseToCache);
-          });
-        }
-        return networkResponse;
-      });
+      return fetch(event.request)
+        .then((networkResponse) => {
+          if (
+            networkResponse &&
+            networkResponse.status === 200 &&
+            networkResponse.type === 'basic' &&
+            !url.pathname.startsWith('/_next/')
+          ) {
+            const responseToCache = networkResponse.clone();
+            caches.open(CACHE_NAME).then((cache) => {
+              cache.put(event.request, responseToCache);
+            });
+          }
+          return networkResponse;
+        })
+        .catch(() => new Response('', { status: 503, statusText: 'Offline' }));
     })
   );
 });

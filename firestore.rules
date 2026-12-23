@@ -128,8 +128,12 @@ service cloud.firestore {
 
       // Clients (trainer manages all; linked student can read and update own profile only)
       match /clients/{clientId} {
-        allow get: if isValidDocId(clientId) && isOwnerOrLinkedStudent(userId);
-        allow list: if isOwnerOrLinkedStudent(userId);
+        allow get: if isValidDocId(clientId)
+          && (
+            isOwner(userId)
+            || (isLinkedStudentOf(userId) && linkedStudentClientId() == clientId)
+          );
+        allow list: if isOwner(userId);
         allow create: if isOwner(userId)
           && isValidDocId(clientId)
           && isValidClientData(request.resource.data);
@@ -142,10 +146,15 @@ service cloud.firestore {
         allow delete: if isOwner(userId) && isValidDocId(clientId);
       }
 
-      // Workout Programs
+      // Workout Programs (linked student restricted strictly to own clientId)
       match /workouts/{workoutId} {
-        allow get: if isValidDocId(workoutId) && isOwnerOrLinkedStudent(userId);
-        allow list: if isOwnerOrLinkedStudent(userId);
+        allow get: if isValidDocId(workoutId)
+          && (
+            isOwner(userId)
+            || (isLinkedStudentOf(userId) && resource.data.clientId == linkedStudentClientId())
+          );
+        allow list: if isOwner(userId)
+          || (isLinkedStudentOf(userId) && resource.data.clientId == linkedStudentClientId());
         allow create: if isValidDocId(workoutId)
           && isValidWorkoutData(request.resource.data)
           && (
@@ -155,10 +164,15 @@ service cloud.firestore {
         allow update, delete: if isOwner(userId) && isValidDocId(workoutId);
       }
 
-      // Calendar Events (linked student can record completion of own session)
+      // Calendar Events (linked student restricted strictly to own clientId)
       match /calendar/{eventId} {
-        allow get: if isValidDocId(eventId) && isOwnerOrLinkedStudent(userId);
-        allow list: if isOwnerOrLinkedStudent(userId);
+        allow get: if isValidDocId(eventId)
+          && (
+            isOwner(userId)
+            || (isLinkedStudentOf(userId) && resource.data.clientId == linkedStudentClientId())
+          );
+        allow list: if isOwner(userId)
+          || (isLinkedStudentOf(userId) && resource.data.clientId == linkedStudentClientId());
         allow create, update: if isValidDocId(eventId)
           && isValidCalendarData(request.resource.data)
           && (
@@ -168,10 +182,15 @@ service cloud.firestore {
         allow delete: if isOwner(userId) && isValidDocId(eventId);
       }
 
-      // Completed Workout History
+      // Completed Workout History (linked student restricted strictly to own clientId)
       match /completedWorkouts/{workoutId} {
-        allow get: if isValidDocId(workoutId) && isOwnerOrLinkedStudent(userId);
-        allow list: if isOwnerOrLinkedStudent(userId);
+        allow get: if isValidDocId(workoutId)
+          && (
+            isOwner(userId)
+            || (isLinkedStudentOf(userId) && resource.data.clientId == linkedStudentClientId())
+          );
+        allow list: if isOwner(userId)
+          || (isLinkedStudentOf(userId) && resource.data.clientId == linkedStudentClientId());
         allow create, update: if isValidDocId(workoutId)
           && isValidCompletedWorkoutData(request.resource.data)
           && (
@@ -181,10 +200,15 @@ service cloud.firestore {
         allow delete: if isOwner(userId) && isValidDocId(workoutId);
       }
 
-      // Exercise History (weight progressions)
+      // Exercise History (weight progressions; linked student restricted to own clientId)
       match /exerciseHistory/{historyId} {
-        allow get: if isValidDocId(historyId) && isOwnerOrLinkedStudent(userId);
-        allow list: if isOwnerOrLinkedStudent(userId);
+        allow get: if isValidDocId(historyId)
+          && (
+            isOwner(userId)
+            || (isLinkedStudentOf(userId) && resource.data.clientId == linkedStudentClientId())
+          );
+        allow list: if isOwner(userId)
+          || (isLinkedStudentOf(userId) && resource.data.clientId == linkedStudentClientId());
         allow create, update: if isValidDocId(historyId)
           && (
             isOwner(userId)
@@ -200,10 +224,15 @@ service cloud.firestore {
         allow create, update, delete: if isOwner(userId) && isValidDocId(exerciseId);
       }
 
-      // Snapshots de exercícios concluídos e PSE
+      // Snapshots de exercícios concluídos e PSE (linked student restricted to own clientId)
       match /exerciseSnapshots/{snapshotId} {
-        allow get: if isValidDocId(snapshotId) && isOwnerOrLinkedStudent(userId);
-        allow list: if isOwnerOrLinkedStudent(userId);
+        allow get: if isValidDocId(snapshotId)
+          && (
+            isOwner(userId)
+            || (isLinkedStudentOf(userId) && resource.data.clientId == linkedStudentClientId())
+          );
+        allow list: if isOwner(userId)
+          || (isLinkedStudentOf(userId) && resource.data.clientId == linkedStudentClientId());
         allow create, update: if isValidDocId(snapshotId)
           && (
             isOwner(userId)
@@ -212,10 +241,15 @@ service cloud.firestore {
         allow delete: if isOwner(userId) && isValidDocId(snapshotId);
       }
 
-      // Diet Plans (trainer manages all; linked student can update own hydration/substitutions)
+      // Diet Plans (linked student restricted strictly to own clientId)
       match /dietPlans/{planId} {
-        allow get: if isValidDocId(planId) && isOwnerOrLinkedStudent(userId);
-        allow list: if isOwnerOrLinkedStudent(userId);
+        allow get: if isValidDocId(planId)
+          && (
+            isOwner(userId)
+            || (isLinkedStudentOf(userId) && resource.data.clientId == linkedStudentClientId())
+          );
+        allow list: if isOwner(userId)
+          || (isLinkedStudentOf(userId) && resource.data.clientId == linkedStudentClientId());
         allow create, update: if isValidDocId(planId)
           && isValidDietPlanData(request.resource.data)
           && (
@@ -225,10 +259,15 @@ service cloud.firestore {
         allow delete: if isOwner(userId) && isValidDocId(planId);
       }
 
-      // Physical Assessments (Jackson & Pollock skinfolds & circumferences; read-only for students)
+      // Physical Assessments (Jackson & Pollock skinfolds & circumferences; read-only & scoped to own clientId for students)
       match /physicalAssessments/{assessmentId} {
-        allow get: if isValidDocId(assessmentId) && isOwnerOrLinkedStudent(userId);
-        allow list: if isOwnerOrLinkedStudent(userId);
+        allow get: if isValidDocId(assessmentId)
+          && (
+            isOwner(userId)
+            || (isLinkedStudentOf(userId) && resource.data.clientId == linkedStudentClientId())
+          );
+        allow list: if isOwner(userId)
+          || (isLinkedStudentOf(userId) && resource.data.clientId == linkedStudentClientId());
         allow create, update: if isOwner(userId)
           && isValidDocId(assessmentId)
           && isValidPhysicalAssessmentData(request.resource.data);

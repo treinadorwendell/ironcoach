@@ -306,7 +306,7 @@ export const ExerciseDedicatedPageView: React.FC<ExerciseDedicatedPageViewProps>
                 {focusedExerciseIndex + 1}
               </span>
 
-              <h2 className="text-base sm:text-lg lg:text-xl font-black text-white tracking-tight truncate max-w-[240px] xs:max-w-[320px] sm:max-w-md">
+              <h2 className="text-base sm:text-lg lg:text-xl font-black text-white tracking-tight truncate min-w-0 flex-1">
                 {focusedExercise.exerciseName}
               </h2>
 

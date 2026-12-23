@@ -60,7 +60,10 @@ export const OfflineIndicator: React.FC = () => {
     }
 
     return (
-      <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-800/80 border border-slate-700 text-[11px] text-slate-300 font-medium select-none">
+      <div
+        title="Data Persist Ativo"
+        className="flex items-center gap-1 sm:gap-1.5 px-2 sm:px-2.5 py-1 rounded-full bg-slate-800/80 border border-slate-700 text-[11px] text-slate-300 font-medium select-none shrink-0"
+      >
         <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
         <Wifi className="w-3 h-3 text-emerald-400" />
         <span className="hidden sm:inline">Data Persist Ativo</span>
@@ -69,10 +72,16 @@ export const OfflineIndicator: React.FC = () => {
   }
 
   return (
-    <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-500/20 border border-slate-800 text-[11px] text-amber-300 font-semibold select-none animate-pulse">
-      <WifiOff className="w-3.5 h-3.5 text-amber-400" />
-      <span>
+    <div
+      title={`Modo Offline${pendingCount > 0 ? ` • ${pendingCount} na fila` : ''}`}
+      className="flex items-center gap-1 sm:gap-1.5 px-2 sm:px-2.5 py-1 rounded-full bg-amber-500/20 border border-slate-800 text-[10px] sm:text-[11px] text-amber-300 font-semibold select-none animate-pulse shrink-0"
+    >
+      <WifiOff className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+      <span className="hidden sm:inline">
         Modo Offline{pendingCount > 0 ? ` • ${pendingCount} na fila` : ''}
+      </span>
+      <span className="sm:hidden">
+        Offline{pendingCount > 0 ? ` (${pendingCount})` : ''}
       </span>
     </div>
   );

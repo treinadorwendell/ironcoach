@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   Client,
   ClientDietPlan,
@@ -48,7 +48,7 @@ export const StudentDietView: React.FC<StudentDietViewProps> = ({ client }) => {
   const [dietPlan, setDietPlan] = useState<ClientDietPlan | null>(() =>
     storage.getClientDietPlan(client.id)
   );
-  const [library] = useState<NutritionProfessionalLibrary>(() =>
+  const [library, setLibrary] = useState<NutritionProfessionalLibrary>(() =>
     storage.getNutritionLibrary()
   );
   const [selectedScheduleId, setSelectedScheduleId] = useState<string>('');
@@ -56,20 +56,38 @@ export const StudentDietView: React.FC<StudentDietViewProps> = ({ client }) => {
   const [expandedSubItemIds, setExpandedSubItemIds] = useState<Record<string, boolean>>({});
   const [selectedRecipeModal, setSelectedRecipeModal] = useState<NutritionRecipe | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Sync diet plan when client changes or cloud data updates
+  const showToast = (message: string, durationMs = 2300) => {
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    setToastMsg(message);
+    toastTimerRef.current = setTimeout(() => {
+      setToastMsg(null);
+      toastTimerRef.current = null;
+    }, durationMs);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    };
+  }, []);
+
+  // Sync diet plan and trainer recipe library when client changes or cloud data updates
   useEffect(() => {
     const refreshPlan = () => {
       const plan = storage.getClientDietPlan(client.id);
       setDietPlan(plan);
+      setLibrary(storage.getNutritionLibrary());
       if (plan && plan.schedules.length > 0) {
         const todayDay = new Date().getDay();
         const matchingToday = plan.schedules.find((s) =>
           s.weekDays?.includes(todayDay)
         );
-        setSelectedScheduleId(
-          matchingToday?.id || plan.activeScheduleId || plan.schedules[0].id
-        );
+        setSelectedScheduleId((prev) => {
+          if (prev && plan.schedules.some((s) => s.id === prev)) return prev;
+          return matchingToday?.id || plan.activeScheduleId || plan.schedules[0].id;
+        });
       }
     };
     refreshPlan();
@@ -141,12 +159,12 @@ export const StudentDietView: React.FC<StudentDietViewProps> = ({ client }) => {
     setDietPlan(updatedPlan);
     storage.saveClientDietPlan(updatedPlan);
     cloudSync.syncDietPlan(updatedPlan);
-    setToastMsg(
+    showToast(
       deltaMl > 0
         ? `+${deltaMl}ml registrados na sua meta de hoje!`
-        : `${deltaMl}ml ajustados.`
+        : `${deltaMl}ml ajustados.`,
+      2200
     );
-    setTimeout(() => setToastMsg(null), 2200);
   };
 
   const handleSwapWithApprovedSubstitution = (
@@ -214,8 +232,7 @@ export const StudentDietView: React.FC<StudentDietViewProps> = ({ client }) => {
     setDietPlan(updatedPlan);
     storage.saveClientDietPlan(updatedPlan);
     cloudSync.syncDietPlan(updatedPlan);
-    setToastMsg(`Substituição aplicada: ${sub.targetName}`);
-    setTimeout(() => setToastMsg(null), 2400);
+    showToast(`Substituição aplicada: ${sub.targetName}`, 2400);
   };
 
   // Empty state if trainer hasn't created a diet plan yet
@@ -253,7 +270,7 @@ export const StudentDietView: React.FC<StudentDietViewProps> = ({ client }) => {
     );
   }
 
-  const waterTargetMl = hydrationMetrics?.totalDailyMl || 2800;
+  const waterTargetMl = hydrationMetrics?.recommendedMl || 2800;
   const waterProgressPct = Math.min(
     100,
     Math.round((currentWaterMl / Math.max(1, waterTargetMl)) * 100)
@@ -302,7 +319,12 @@ export const StudentDietView: React.FC<StudentDietViewProps> = ({ client }) => {
           <div className="text-left sm:text-right text-xs text-slate-400">
             <span>Atualizado em </span>
             <strong className="text-slate-200">
-              {new Date(dietPlan.updatedAt).toLocaleDateString('pt-BR')}
+              {(() => {
+                const d = dietPlan.updatedAt ? new Date(dietPlan.updatedAt) : null;
+                return d && !Number.isNaN(d.getTime())
+                  ? d.toLocaleDateString('pt-BR')
+                  : 'Hoje';
+              })()}
             </strong>
           </div>
         </div>
@@ -334,7 +356,7 @@ export const StudentDietView: React.FC<StudentDietViewProps> = ({ client }) => {
               </span>
               {metabolicMetrics && (
                 <span className="text-[11px] text-slate-500">
-                  (meta {Math.round(metabolicMetrics.proteinG)}g)
+                  (meta {Math.round(metabolicMetrics.targetProteinG)}g)
                 </span>
               )}
             </div>
@@ -350,7 +372,7 @@ export const StudentDietView: React.FC<StudentDietViewProps> = ({ client }) => {
               </span>
               {metabolicMetrics && (
                 <span className="text-[11px] text-slate-500">
-                  (meta {Math.round(metabolicMetrics.carbsG)}g)
+                  (meta {Math.round(metabolicMetrics.targetCarbG)}g)
                 </span>
               )}
             </div>
@@ -366,7 +388,7 @@ export const StudentDietView: React.FC<StudentDietViewProps> = ({ client }) => {
               </span>
               {metabolicMetrics && (
                 <span className="text-[11px] text-slate-500">
-                  (meta {Math.round(metabolicMetrics.fatG)}g)
+                  (meta {Math.round(metabolicMetrics.targetFatG)}g)
                 </span>
               )}
             </div>
@@ -826,8 +848,8 @@ export const StudentDietView: React.FC<StudentDietViewProps> = ({ client }) => {
 
       {/* Recipe Instructions Modal */}
       {selectedRecipeModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
-          <div className="w-full max-w-lg rounded-3xl bg-slate-900 border border-slate-800 p-5 space-y-4  max-h-[85vh] overflow-y-auto">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 pt-[max(0.75rem,var(--sat))] pb-[max(0.75rem,var(--sab))] bg-black/80 backdrop-blur-sm">
+          <div className="w-full max-w-lg rounded-3xl bg-slate-900 border border-slate-800 p-4 sm:p-5 space-y-4 max-h-[88dvh] overflow-y-auto">
             <div className="flex items-start justify-between gap-3 border-b border-slate-800 pb-3">
               <div className="flex items-center gap-2.5">
                 <div className="w-10 h-10 rounded-xl bg-amber-500/15 border border-slate-800 text-amber-400 flex items-center justify-center shrink-0">

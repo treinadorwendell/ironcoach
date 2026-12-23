@@ -95,10 +95,11 @@ export function useInactivitySync({
       lastActiveRef.current = Date.now();
     };
 
-    const activityEvents = ['mousedown', 'keydown', 'touchstart', 'scroll'];
+    const activityEvents = ['mousedown', 'keydown', 'touchstart'];
     activityEvents.forEach((evt) => {
       window.addEventListener(evt, handleUserActivity, { passive: true });
     });
+    window.addEventListener('scroll', handleUserActivity, { passive: true, capture: true });
 
     // Detecta mudança de visibilidade (mudança de aba, tela bloqueada, app minimizado)
     const handleVisibilityChange = () => {
@@ -152,6 +153,7 @@ export function useInactivitySync({
       activityEvents.forEach((evt) => {
         window.removeEventListener(evt, handleUserActivity);
       });
+      window.removeEventListener('scroll', handleUserActivity, true);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       window.removeEventListener('focus', handleWindowFocus);
       window.removeEventListener('online', handleOnline);

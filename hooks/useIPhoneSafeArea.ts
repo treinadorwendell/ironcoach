@@ -130,6 +130,19 @@ function probeNativeSafeAreaInsets(): {
   return { top, bottom, left, right };
 }
 
+function isGenuineIPhoneStandalone(): boolean {
+  if (typeof window === 'undefined' || typeof navigator === 'undefined') {
+    return false;
+  }
+  const ua = navigator.userAgent || '';
+  const isIPhoneUA = /iPhone/i.test(ua);
+  const navWithStandalone = navigator as Navigator & { standalone?: boolean };
+  const isStandalone =
+    Boolean(navWithStandalone.standalone) ||
+    window.matchMedia('(display-mode: standalone)').matches;
+  return isIPhoneUA && isStandalone;
+}
+
 export function detectIPhoneSafeArea(): IPhoneSafeAreaMetrics {
   if (typeof window === 'undefined') {
     return {
@@ -156,127 +169,73 @@ export function detectIPhoneSafeArea(): IPhoneSafeAreaMetrics {
   const screenLong = Math.max(screenW, screenH);
 
   const nativeInsets = probeNativeSafeAreaInsets();
+  const roundedTop = Math.round(nativeInsets.top);
+  const roundedBottom = Math.round(nativeInsets.bottom);
+  const roundedLeft = Math.round(nativeInsets.left);
+  const roundedRight = Math.round(nativeInsets.right);
+  const hasNativeInsets =
+    roundedTop > 0 || roundedBottom > 0 || roundedLeft > 0 || roundedRight > 0;
 
-  // 1. Se o próprio iOS/PWA já reportou safe-area-inset-top > 20px
-  if (nativeInsets.top >= 51 || nativeInsets.left >= 51 || nativeInsets.right >= 51) {
+  // 1. Sempre respeitar os insets reais reportados pelo dispositivo (iPhone, Android, dobráveis, tablets)
+  if (hasNativeInsets) {
+    const cutoutType: IPhoneCutoutType =
+      roundedTop >= 51 || roundedLeft >= 51 || roundedRight >= 51
+        ? 'dynamic-island'
+        : roundedTop >= 38 || roundedLeft >= 38 || roundedRight >= 38
+          ? 'notch'
+          : shortEdge <= 500
+            ? 'standard-mobile'
+            : 'none';
+
     return {
-      cutoutType: 'dynamic-island',
-      modelLabel: 'iPhone Dynamic Island (Nativo)',
-      topInsetPx: isPortrait ? Math.max(59, Math.round(nativeInsets.top)) : 0,
-      bottomInsetPx: Math.max(isPortrait ? 34 : 21, Math.round(nativeInsets.bottom)),
-      leftInsetPx: !isPortrait ? Math.max(59, Math.round(nativeInsets.left)) : 0,
-      rightInsetPx: !isPortrait ? Math.max(59, Math.round(nativeInsets.right)) : 0,
+      cutoutType,
+      modelLabel:
+        cutoutType === 'dynamic-island'
+          ? 'Dynamic Island / Recorte Nativo'
+          : cutoutType === 'notch'
+            ? 'Notch Nativo'
+            : 'Smartphone Nativo',
+      topInsetPx: roundedTop,
+      bottomInsetPx: roundedBottom,
+      leftInsetPx: roundedLeft,
+      rightInsetPx: roundedRight,
       isPortrait,
-      isIPhoneViewport: true,
+      isIPhoneViewport: cutoutType === 'dynamic-island' || cutoutType === 'notch',
     };
   }
 
-  if (nativeInsets.top >= 38 || nativeInsets.left >= 38 || nativeInsets.right >= 38) {
-    return {
-      cutoutType: 'notch',
-      modelLabel: 'iPhone Notch (Nativo)',
-      topInsetPx: isPortrait ? Math.max(47, Math.round(nativeInsets.top)) : 0,
-      bottomInsetPx: Math.max(isPortrait ? 34 : 21, Math.round(nativeInsets.bottom)),
-      leftInsetPx: !isPortrait ? Math.max(47, Math.round(nativeInsets.left)) : 0,
-      rightInsetPx: !isPortrait ? Math.max(47, Math.round(nativeInsets.right)) : 0,
-      isPortrait,
-      isIPhoneViewport: true,
-    };
+  // 2. Fallback por resolução APENAS para iPhone real rodando em PWA standalone quando o WebKit ainda reporta 0
+  if (isGenuineIPhoneStandalone()) {
+    const exactMatch =
+      IPHONE_11_PLUS_PROFILES.find(
+        (p) => Math.abs(p.width - shortEdge) <= 2 && Math.abs(p.height - longEdge) <= 140
+      ) ||
+      IPHONE_11_PLUS_PROFILES.find(
+        (p) => Math.abs(p.width - screenShort) <= 2 && Math.abs(p.height - screenLong) <= 20
+      );
+
+    if (exactMatch) {
+      return {
+        cutoutType: exactMatch.cutout,
+        modelLabel: exactMatch.label,
+        topInsetPx: isPortrait ? exactMatch.topInset : 0,
+        bottomInsetPx: isPortrait ? exactMatch.bottomInset : 21,
+        leftInsetPx: !isPortrait ? exactMatch.topInset : 0,
+        rightInsetPx: !isPortrait ? exactMatch.topInset : 0,
+        isPortrait,
+        isIPhoneViewport: true,
+      };
+    }
   }
 
-  // 2. Detecção automática por resolução lógica (funciona em PWA, Safari iOS e Preview Mobile)
-  // Primeiro busca correspondência exata ou próxima da largura/altura do viewport ou screen
-  const exactMatch =
-    IPHONE_11_PLUS_PROFILES.find(
-      (p) => Math.abs(p.width - shortEdge) <= 2 && Math.abs(p.height - longEdge) <= 140
-    ) ||
-    IPHONE_11_PLUS_PROFILES.find(
-      (p) => Math.abs(p.width - screenShort) <= 2 && Math.abs(p.height - screenLong) <= 20
-    );
-
-  if (exactMatch) {
-    return {
-      cutoutType: exactMatch.cutout,
-      modelLabel: exactMatch.label,
-      topInsetPx: isPortrait ? exactMatch.topInset : 0,
-      bottomInsetPx: isPortrait ? exactMatch.bottomInset : 21,
-      leftInsetPx: !isPortrait ? exactMatch.topInset : 0,
-      rightInsetPx: !isPortrait ? exactMatch.topInset : 0,
-      isPortrait,
-      isIPhoneViewport: true,
-    };
-  }
-
-  // 3. Qualquer viewport mobile na faixa do iPhone 11 ao 16 Pro Max (370px a 445px de largura em retrato)
-  if (isPortrait && vw >= 370 && vw <= 445) {
-    // Larguras típicas de Dynamic Island: 393, 402, 430, 440 (ou >= 392 com proporção moderna)
-    const isDynamicIslandWidth =
-      vw === 393 ||
-      vw === 402 ||
-      vw === 430 ||
-      vw === 440 ||
-      (vw >= 392 && vw <= 405) ||
-      (vw >= 429 && vw <= 445);
-
-    const cutout: IPhoneCutoutType = isDynamicIslandWidth ? 'dynamic-island' : 'notch';
-    const topInset = isDynamicIslandWidth ? (vw >= 400 && vw !== 430 ? 62 : 59) : 47;
-
-    return {
-      cutoutType: cutout,
-      modelLabel: isDynamicIslandWidth
-        ? 'iPhone 14 Pro / 15 / 16 (Dynamic Island Auto)'
-        : 'iPhone 11 / 12 / 13 / 14 (Notch Auto)',
-      topInsetPx: topInset,
-      bottomInsetPx: 34,
-      leftInsetPx: 0,
-      rightInsetPx: 0,
-      isPortrait: true,
-      isIPhoneViewport: true,
-    };
-  }
-
-  // 4. Modo paisagem em telas de iPhone 11 a 16 Pro Max (largura entre 780px e 965px e altura <= 445px)
-  if (!isPortrait && vh >= 370 && vh <= 445 && vw >= 780 && vw <= 965) {
-    const isDynamicIslandHeight =
-      vh === 393 || vh === 402 || vh === 430 || vh === 440 || vh >= 429;
-    const cutout: IPhoneCutoutType = isDynamicIslandHeight ? 'dynamic-island' : 'notch';
-    const sideInset = isDynamicIslandHeight ? 59 : 47;
-
-    return {
-      cutoutType: cutout,
-      modelLabel: isDynamicIslandHeight
-        ? 'iPhone Dynamic Island (Paisagem)'
-        : 'iPhone Notch (Paisagem)',
-      topInsetPx: 0,
-      bottomInsetPx: 21,
-      leftInsetPx: sideInset,
-      rightInsetPx: sideInset,
-      isPortrait: false,
-      isIPhoneViewport: true,
-    };
-  }
-
-  // 5. Outros smartphones compactos (< 370px)
-  if (isPortrait && vw < 370) {
-    return {
-      cutoutType: 'standard-mobile',
-      modelLabel: 'Mobile Compacto',
-      topInsetPx: Math.max(24, Math.round(nativeInsets.top)),
-      bottomInsetPx: Math.max(16, Math.round(nativeInsets.bottom)),
-      leftInsetPx: 0,
-      rightInsetPx: 0,
-      isPortrait: true,
-      isIPhoneViewport: false,
-    };
-  }
-
+  // 3. Qualquer Android, iPhone em navegador comum, dobrável, tablet ou desktop sem recorte invasivo
   return {
     cutoutType: 'none',
-    modelLabel: 'Tablet / Desktop',
-    topInsetPx: Math.round(nativeInsets.top),
-    bottomInsetPx: Math.round(nativeInsets.bottom),
-    leftInsetPx: Math.round(nativeInsets.left),
-    rightInsetPx: Math.round(nativeInsets.right),
+    modelLabel: shortEdge <= 500 ? 'Smartphone Padrão' : 'Tablet / Desktop',
+    topInsetPx: 0,
+    bottomInsetPx: 0,
+    leftInsetPx: 0,
+    rightInsetPx: 0,
     isPortrait,
     isIPhoneViewport: false,
   };

@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Cloud,
   RefreshCw,
@@ -18,9 +19,13 @@ import { AuthScreen } from './AuthScreen';
 
 interface CloudSyncBadgeProps {
   onManualSyncTrigger?: () => void;
+  onOverlayOpenChange?: (isOpen: boolean) => void;
 }
 
-export const CloudSyncBadge: React.FC<CloudSyncBadgeProps> = ({ onManualSyncTrigger }) => {
+export const CloudSyncBadge: React.FC<CloudSyncBadgeProps> = ({
+  onManualSyncTrigger,
+  onOverlayOpenChange,
+}) => {
   const [user, setUser] = useState<User | null>(null);
   const [syncStatus, setSyncStatus] = useState<'synced' | 'syncing' | 'offline' | 'unauthenticated'>(
     'unauthenticated'
@@ -30,6 +35,15 @@ export const CloudSyncBadge: React.FC<CloudSyncBadgeProps> = ({ onManualSyncTrig
   const [isBusy, setIsBusy] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [pendingQueueCount, setPendingQueueCount] = useState(0);
+
+  useEffect(() => {
+    onOverlayOpenChange?.(isOpen || isAuthModalOpen);
+    return () => {
+      if (isOpen || isAuthModalOpen) {
+        onOverlayOpenChange?.(false);
+      }
+    };
+  }, [isOpen, isAuthModalOpen, onOverlayOpenChange]);
 
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, (currentUser) => {
@@ -115,7 +129,7 @@ export const CloudSyncBadge: React.FC<CloudSyncBadgeProps> = ({ onManualSyncTrig
         {user ? (
           <button
             onClick={() => setIsOpen(!isOpen)}
-            className={`flex items-center justify-center h-9 sm:h-10 lg:h-[42px] px-2.5 sm:px-3.5 rounded-xl border transition active:scale-95  cursor-pointer shrink-0 ${
+            className={`flex items-center justify-center h-9 sm:h-10 lg:h-[42px] px-2 min-[380px]:px-2.5 sm:px-3.5 rounded-xl border transition active:scale-95 cursor-pointer shrink-0 ${
               pendingQueueCount > 0
                 ? 'border-slate-800 bg-amber-950/40 hover:bg-amber-900/50 text-amber-300'
                 : 'border-slate-800 bg-emerald-950/40 hover:bg-emerald-900/50 text-emerald-300'
@@ -154,7 +168,7 @@ export const CloudSyncBadge: React.FC<CloudSyncBadgeProps> = ({ onManualSyncTrig
           <button
             onClick={handleOpenAuth}
             disabled={isBusy}
-            className="flex items-center justify-center gap-1.5 h-9 sm:h-10 lg:h-[42px] px-3 sm:px-4 rounded-xl border border-slate-800 bg-slate-900 hover:bg-slate-800 text-emerald-200 text-xs sm:text-sm font-extrabold transition active:scale-95   whitespace-nowrap shrink-0 cursor-pointer"
+            className="flex items-center justify-center gap-1.5 h-9 sm:h-10 lg:h-[42px] px-2.5 sm:px-4 rounded-xl border border-slate-800 bg-slate-900 hover:bg-slate-800 text-emerald-200 text-xs sm:text-sm font-extrabold transition active:scale-95 whitespace-nowrap shrink-0 cursor-pointer"
             title="Entrar ou Cadastrar com E-mail e Senha para sincronizar dados no Firebase"
           >
             <LogIn className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-emerald-400" />
@@ -163,17 +177,22 @@ export const CloudSyncBadge: React.FC<CloudSyncBadgeProps> = ({ onManualSyncTrig
           </button>
         )}
 
-        {/* Cloud Sync Modal / Dropdown */}
-        {isOpen && user && (
+      </div>
+
+      {/* Cloud Sync Modal / Dropdown rendered in body portal so Header overflow-hidden never clips it */}
+      {isOpen &&
+        user &&
+        typeof document !== 'undefined' &&
+        createPortal(
           <>
             <div
-              className="fixed inset-0 z-40 bg-black/40 backdrop-blur-xs"
+              className="fixed inset-0 z-[85] bg-black/45 backdrop-blur-xs"
               onClick={() => setIsOpen(false)}
             />
-            <div className="absolute right-0 mt-2 w-72 sm:w-80 rounded-2xl bg-slate-900 border border-slate-700 p-4  z-50 text-slate-100 animate-in fade-in zoom-in-95 duration-150">
+            <div className="fixed top-[calc(max(var(--sat),env(safe-area-inset-top,0px))+4.25rem)] right-3 sm:right-5 w-[min(20rem,calc(100vw-1.5rem))] max-h-[calc(100dvh-var(--sat)-var(--sab)-5.25rem)] overflow-y-auto rounded-2xl bg-slate-900 border border-slate-700 p-4 z-[90] text-slate-100 animate-in fade-in zoom-in-95 duration-150">
               <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-800">
                 <div className="flex items-center gap-2 min-w-0">
-                  <div className="w-8 h-8 rounded-full bg-emerald-500/20 text-emerald-400 flex items-center justify-center font-bold text-sm   shrink-0">
+                  <div className="w-8 h-8 rounded-full bg-emerald-500/20 text-emerald-400 flex items-center justify-center font-bold text-sm shrink-0">
                     {user.email?.charAt(0).toUpperCase() || 'U'}
                   </div>
                   <div className="min-w-0">
@@ -239,7 +258,7 @@ export const CloudSyncBadge: React.FC<CloudSyncBadgeProps> = ({ onManualSyncTrig
                   type="button"
                   onClick={handleForceSyncFromCloud}
                   disabled={isBusy}
-                  className="w-full h-10 flex items-center justify-center gap-2 px-3 rounded-xl bg-emerald-950/70 hover:bg-emerald-900/80 border border-slate-800 text-emerald-300 text-xs font-bold transition active:scale-95  cursor-pointer"
+                  className="w-full h-10 flex items-center justify-center gap-2 px-3 rounded-xl bg-emerald-950/70 hover:bg-emerald-900/80 border border-slate-800 text-emerald-300 text-xs font-bold transition active:scale-95 cursor-pointer"
                 >
                   <RefreshCw className={`w-3.5 h-3.5 text-emerald-400 ${isBusy ? 'animate-spin' : ''}`} />
                   <span>
@@ -272,19 +291,24 @@ export const CloudSyncBadge: React.FC<CloudSyncBadgeProps> = ({ onManualSyncTrig
                 </button>
               </div>
             </div>
-          </>
+          </>,
+          document.body
         )}
-      </div>
 
       {/* Tela de Login e Cadastro Modal */}
-      <AuthScreen
-        isOpen={isAuthModalOpen}
-        onClose={() => setIsAuthModalOpen(false)}
-        onSuccess={() => {
-          setIsAuthModalOpen(false);
-          if (onManualSyncTrigger) onManualSyncTrigger();
-        }}
-      />
+      {isAuthModalOpen &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <AuthScreen
+            isOpen={isAuthModalOpen}
+            onClose={() => setIsAuthModalOpen(false)}
+            onSuccess={() => {
+              setIsAuthModalOpen(false);
+              if (onManualSyncTrigger) onManualSyncTrigger();
+            }}
+          />,
+          document.body
+        )}
     </>
   );
 };

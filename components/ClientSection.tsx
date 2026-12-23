@@ -76,13 +76,13 @@ export type DetailedPlanFilter =
   | 'Online - Semestral'
   | 'Online - Anual';
 
-const PRESENCIAL_PLANS: { label: PresencialSubPlan; fullType: DetailedPlanFilter; defaultPrice: string }[] = [
+const PRESENCIAL_PLANS: { label: PresencialSubPlan; fullType: Exclude<DetailedPlanFilter, 'Todos'>; defaultPrice: string }[] = [
   { label: 'Mensal', fullType: 'Presencial - Mensal', defaultPrice: '750' },
   { label: 'Semanal', fullType: 'Presencial - Semanal', defaultPrice: '220' },
   { label: 'Avulsa', fullType: 'Presencial - Avulsa', defaultPrice: '90' },
 ];
 
-const ONLINE_PLANS: { label: OnlineSubPlan; fullType: DetailedPlanFilter; defaultPrice: string }[] = [
+const ONLINE_PLANS: { label: OnlineSubPlan; fullType: Exclude<DetailedPlanFilter, 'Todos'>; defaultPrice: string }[] = [
   { label: 'Mensal', fullType: 'Online - Mensal', defaultPrice: '350' },
   { label: 'Trimestral', fullType: 'Online - Trimestral', defaultPrice: '900' },
   { label: 'Semestral', fullType: 'Online - Semestral', defaultPrice: '1650' },
@@ -1248,12 +1248,12 @@ export const ClientSection: React.FC<ClientSectionProps> = ({
                       <div className="px-3 py-1.5 rounded-xl bg-slate-950 border border-slate-800 text-xs font-bold text-cyan-300 font-mono">
                         Última: {formatAssessmentDateBr(latestAssessment.date)}
                       </div>
-                      {latestAssessment.results.bodyFatPercent !== undefined && (
+                      {typeof latestAssessment.results.bodyFatPercent === 'number' && (
                         <div className="px-3 py-1.5 rounded-xl bg-slate-950 border border-slate-800 text-xs font-bold text-emerald-300 font-mono">
                           %G: {latestAssessment.results.bodyFatPercent.toFixed(1)}%
                         </div>
                       )}
-                      {latestAssessment.results.leanMassKg !== undefined && (
+                      {typeof latestAssessment.results.leanMassKg === 'number' && (
                         <div className="px-3 py-1.5 rounded-xl bg-slate-950 border border-slate-800 text-xs font-bold text-slate-200 font-mono">
                           Massa Magra: {latestAssessment.results.leanMassKg.toFixed(1)} kg
                         </div>

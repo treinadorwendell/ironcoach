@@ -548,11 +548,11 @@ export const RecipeCatalogBrowser: React.FC<RecipeCatalogBrowserProps> = ({
       {/* Modal de Detalhes da Receita + Cruzamento TACO */}
       {selectedCalc && activeModalNutrients && (
         <div
-          className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+          className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 pt-[max(0.75rem,var(--sat))]"
           onClick={closeRecipeDetail}
         >
           <div
-            className="w-full sm:max-w-3xl max-h-[92vh] bg-slate-900 border border-slate-800 rounded-t-3xl sm:rounded-3xl flex flex-col overflow-hidden shadow-2xl"
+            className="w-full sm:max-w-3xl max-h-[92dvh] bg-slate-900 border border-slate-800 rounded-t-3xl sm:rounded-3xl flex flex-col overflow-hidden pb-[var(--sab)] sm:pb-0"
             onClick={(e) => e.stopPropagation()}
           >
             {/* Header fixo */}

@@ -21,6 +21,8 @@ import {
   setDoc,
   deleteDoc,
   getDocs,
+  query,
+  where,
   writeBatch,
   disableNetwork,
   enableNetwork,
@@ -627,53 +629,80 @@ class FirestoreSyncService {
       this.processPendingQueue(userId);
     }
 
+    const initialStudentFilterId = storage.getStudentSession()?.clientId || null;
     const getStudentClientFilterId = (): string | null =>
-      storage.getStudentSession()?.clientId || null;
+      storage.getStudentSession()?.clientId || initialStudentFilterId;
 
     try {
-      // 1. Clients listener (merged with offline queue)
-      const clientsRef = collection(db, 'users', userId, 'clients');
-      const unsubClients = onSnapshot(
-        clientsRef,
-        (snapshot) => {
-          const studentFilterId = getStudentClientFilterId();
-          if (!snapshot.empty) {
-            const list: Client[] = [];
-            snapshot.forEach((docSnap) => {
+      // 1. Clients listener (student listens only to own client doc; trainer lists own clients)
+      if (initialStudentFilterId) {
+        const ownClientRef = doc(db, 'users', userId, 'clients', initialStudentFilterId);
+        const unsubOwnClient = onSnapshot(
+          ownClientRef,
+          (docSnap) => {
+            if (docSnap.exists()) {
               const data = docSnap.data() as Client;
-              if (studentFilterId && data.id !== studentFilterId) return;
               this.recordPayloadHash(`users/${userId}/clients/${data.id}`, data);
-              list.push(data);
-            });
-            const merged = storage.mergeClients(list);
-            callbacks.onClientsChange?.(merged);
-          } else if (
-            !snapshot.metadata.fromCache &&
-            !this.seededUserIds.has(userId) &&
-            !isFirestoreQuotaExhausted &&
-            !storage.getStudentSession() &&
-            auth.currentUser?.uid === userId
-          ) {
-            // First time cloud sync (trainer only): seed local data to cloud once
-            this.seededUserIds.add(userId);
-            this.seedLocalToCloud(userId);
+              const merged = storage.mergeClients([data]);
+              callbacks.onClientsChange?.(merged);
+            }
+            callbacks.onSyncStatusChange?.('synced');
+          },
+          (error) => {
+            handleFirestoreError(
+              error,
+              OperationType.GET,
+              `users/${userId}/clients/${initialStudentFilterId}`
+            );
+            callbacks.onSyncStatusChange?.('offline');
           }
-          callbacks.onSyncStatusChange?.('synced');
-        },
-        (error) => {
-          handleFirestoreError(error, OperationType.LIST, `users/${userId}/clients`);
-          callbacks.onSyncStatusChange?.('offline');
-        }
-      );
-      this.activeUnsubscribers.push(unsubClients);
+        );
+        this.activeUnsubscribers.push(unsubOwnClient);
+      } else {
+        const clientsRef = collection(db, 'users', userId, 'clients');
+        const unsubClients = onSnapshot(
+          clientsRef,
+          (snapshot) => {
+            if (!snapshot.empty) {
+              const list: Client[] = [];
+              snapshot.forEach((docSnap) => {
+                const data = docSnap.data() as Client;
+                this.recordPayloadHash(`users/${userId}/clients/${data.id}`, data);
+                list.push(data);
+              });
+              const merged = storage.mergeClients(list);
+              callbacks.onClientsChange?.(merged);
+            } else if (
+              !snapshot.metadata.fromCache &&
+              !this.seededUserIds.has(userId) &&
+              !isFirestoreQuotaExhausted &&
+              !storage.getStudentSession() &&
+              auth.currentUser?.uid === userId
+            ) {
+              // First time cloud sync (trainer only): seed local data to cloud once
+              this.seededUserIds.add(userId);
+              this.seedLocalToCloud(userId);
+            }
+            callbacks.onSyncStatusChange?.('synced');
+          },
+          (error) => {
+            handleFirestoreError(error, OperationType.LIST, `users/${userId}/clients`);
+            callbacks.onSyncStatusChange?.('offline');
+          }
+        );
+        this.activeUnsubscribers.push(unsubClients);
+      }
 
-      // 2. Workouts listener (merged with offline queue)
-      const workoutsRef = collection(db, 'users', userId, 'workouts');
+      // 2. Workouts listener (scoped by clientId for linked students)
+      const workoutsColRef = collection(db, 'users', userId, 'workouts');
+      const workoutsQuery = initialStudentFilterId
+        ? query(workoutsColRef, where('clientId', '==', initialStudentFilterId))
+        : workoutsColRef;
       const unsubWorkouts = onSnapshot(
-        workoutsRef,
+        workoutsQuery,
         (snapshot) => {
           const studentFilterId = getStudentClientFilterId();
-          if (!snapshot.empty) {
+          if (!snapshot.empty || !snapshot.metadata.fromCache) {
             const list: WorkoutProgram[] = [];
             snapshot.forEach((docSnap) => {
               const data = docSnap.data() as WorkoutProgram;
@@ -691,13 +720,16 @@ class FirestoreSyncService {
       );
       this.activeUnsubscribers.push(unsubWorkouts);
 
-      // 3. Calendar listener (merged with offline queue)
-      const calendarRef = collection(db, 'users', userId, 'calendar');
+      // 3. Calendar listener (scoped by clientId for linked students)
+      const calendarColRef = collection(db, 'users', userId, 'calendar');
+      const calendarQuery = initialStudentFilterId
+        ? query(calendarColRef, where('clientId', '==', initialStudentFilterId))
+        : calendarColRef;
       const unsubCalendar = onSnapshot(
-        calendarRef,
+        calendarQuery,
         (snapshot) => {
           const studentFilterId = getStudentClientFilterId();
-          if (!snapshot.empty) {
+          if (!snapshot.empty || !snapshot.metadata.fromCache) {
             const list: CalendarEvent[] = [];
             snapshot.forEach((docSnap) => {
               const data = docSnap.data() as CalendarEvent;
@@ -715,10 +747,13 @@ class FirestoreSyncService {
       );
       this.activeUnsubscribers.push(unsubCalendar);
 
-      // 4. Completed Workouts History listener (merged with local Data Persist & offline queue)
-      const completedRef = collection(db, 'users', userId, 'completedWorkouts');
+      // 4. Completed Workouts History listener (scoped by clientId for linked students)
+      const completedColRef = collection(db, 'users', userId, 'completedWorkouts');
+      const completedQuery = initialStudentFilterId
+        ? query(completedColRef, where('clientId', '==', initialStudentFilterId))
+        : completedColRef;
       const unsubCompleted = onSnapshot(
-        completedRef,
+        completedQuery,
         (snapshot) => {
           const studentFilterId = getStudentClientFilterId();
           const list: CompletedWorkoutRecord[] = [];
@@ -794,10 +829,13 @@ class FirestoreSyncService {
       );
       this.activeUnsubscribers.push(unsubExercises);
 
-      // 7. Exercise Snapshots with PSE listener
-      const snapshotsRef = collection(db, 'users', userId, 'exerciseSnapshots');
+      // 7. Exercise Snapshots with PSE listener (scoped by clientId for linked students)
+      const snapshotsColRef = collection(db, 'users', userId, 'exerciseSnapshots');
+      const snapshotsQuery = initialStudentFilterId
+        ? query(snapshotsColRef, where('clientId', '==', initialStudentFilterId))
+        : snapshotsColRef;
       const unsubSnapshots = onSnapshot(
-        snapshotsRef,
+        snapshotsQuery,
         (snapshot) => {
           const studentFilterId = getStudentClientFilterId();
           if (!snapshot.empty) {
@@ -817,10 +855,13 @@ class FirestoreSyncService {
       );
       this.activeUnsubscribers.push(unsubSnapshots);
 
-      // 8. Diet Plans listener (so students receive their prescribed diet in real time)
-      const dietPlansRef = collection(db, 'users', userId, 'dietPlans');
+      // 8. Diet Plans listener (scoped by clientId for linked students)
+      const dietPlansColRef = collection(db, 'users', userId, 'dietPlans');
+      const dietPlansQuery = initialStudentFilterId
+        ? query(dietPlansColRef, where('clientId', '==', initialStudentFilterId))
+        : dietPlansColRef;
       const unsubDietPlans = onSnapshot(
-        dietPlansRef,
+        dietPlansQuery,
         (snapshot) => {
           const studentFilterId = getStudentClientFilterId();
           const plans: ClientDietPlan[] = [];
@@ -841,10 +882,13 @@ class FirestoreSyncService {
       );
       this.activeUnsubscribers.push(unsubDietPlans);
 
-      // 8b. Physical Assessments listener (real-time sync for trainer and student portal)
-      const physicalAssessmentsRef = collection(db, 'users', userId, 'physicalAssessments');
+      // 8b. Physical Assessments listener (scoped by clientId for linked students)
+      const physicalAssessmentsColRef = collection(db, 'users', userId, 'physicalAssessments');
+      const physicalAssessmentsQuery = initialStudentFilterId
+        ? query(physicalAssessmentsColRef, where('clientId', '==', initialStudentFilterId))
+        : physicalAssessmentsColRef;
       const unsubPhysicalAssessments = onSnapshot(
-        physicalAssessmentsRef,
+        physicalAssessmentsQuery,
         (snapshot) => {
           const studentFilterId = getStudentClientFilterId();
           const assessments: PhysicalAssessment[] = [];
@@ -951,19 +995,17 @@ class FirestoreSyncService {
 
       if (!hasAnyData) return;
 
-      const batch = writeBatch(db);
+      const ops: Array<{ ref: ReturnType<typeof doc>; data: Record<string, unknown> }> = [];
+      const nowIso = new Date().toISOString();
 
       localClients.forEach((client) => {
-        const ref = doc(db, 'users', userId, 'clients', client.id);
-        batch.set(
-          ref,
-          sanitizeForFirestore({ ...client, userId, trainerUid: userId, updatedAt: new Date().toISOString() }),
-          { merge: true }
-        );
+        ops.push({
+          ref: doc(db, 'users', userId, 'clients', client.id),
+          data: sanitizeForFirestore({ ...client, userId, trainerUid: userId, updatedAt: nowIso }),
+        });
         if (isStudentAccessComplete(client)) {
           const emailKey = normalizeStudentEmailKey(client.email);
           if (emailKey) {
-            const studentRef = doc(db, 'studentAccounts', emailKey);
             const studentAcc: StudentAccessAccount = {
               clientId: client.id,
               trainerUid: userId,
@@ -972,57 +1014,56 @@ class FirestoreSyncService {
               email: client.email.trim().toLowerCase(),
               phone: (client.phone || '').trim(),
               accessPassword: (client.accessPassword || '').trim(),
-              updatedAt: new Date().toISOString(),
+              updatedAt: nowIso,
             };
-            batch.set(studentRef, sanitizeForFirestore(studentAcc), { merge: true });
+            ops.push({
+              ref: doc(db, 'studentAccounts', emailKey),
+              data: sanitizeForFirestore(studentAcc) as unknown as Record<string, unknown>,
+            });
           }
         }
       });
 
       localWorkouts.forEach((w) => {
-        const ref = doc(db, 'users', userId, 'workouts', w.id);
-        batch.set(
-          ref,
-          sanitizeForFirestore({ ...w, userId, updatedAt: new Date().toISOString() }),
-          { merge: true }
-        );
+        ops.push({
+          ref: doc(db, 'users', userId, 'workouts', w.id),
+          data: sanitizeForFirestore({ ...w, userId, updatedAt: nowIso }),
+        });
       });
 
       localCalendar.forEach((evt) => {
-        const ref = doc(db, 'users', userId, 'calendar', evt.id);
-        batch.set(
-          ref,
-          sanitizeForFirestore({ ...evt, userId, updatedAt: new Date().toISOString() }),
-          { merge: true }
-        );
+        ops.push({
+          ref: doc(db, 'users', userId, 'calendar', evt.id),
+          data: sanitizeForFirestore({ ...evt, userId, updatedAt: nowIso }),
+        });
       });
 
       localCompleted.forEach((rec) => {
-        const ref = doc(db, 'users', userId, 'completedWorkouts', rec.id);
-        batch.set(ref, sanitizeForFirestore({ ...rec, userId }), { merge: true });
+        ops.push({
+          ref: doc(db, 'users', userId, 'completedWorkouts', rec.id),
+          data: sanitizeForFirestore({ ...rec, userId }),
+        });
       });
 
       localExercises.forEach((ex) => {
-        const ref = doc(db, 'users', userId, 'customExercises', ex.id);
-        batch.set(ref, sanitizeForFirestore({ ...ex, userId }), { merge: true });
+        ops.push({
+          ref: doc(db, 'users', userId, 'customExercises', ex.id),
+          data: sanitizeForFirestore({ ...ex, userId }),
+        });
       });
 
       localDietPlans.forEach((plan) => {
-        const ref = doc(db, 'users', userId, 'dietPlans', plan.id);
-        batch.set(
-          ref,
-          sanitizeForFirestore({ ...plan, userId, updatedAt: new Date().toISOString() }),
-          { merge: true }
-        );
+        ops.push({
+          ref: doc(db, 'users', userId, 'dietPlans', plan.id),
+          data: sanitizeForFirestore({ ...plan, userId, updatedAt: nowIso }),
+        });
       });
 
       localAssessments.forEach((assessment) => {
-        const ref = doc(db, 'users', userId, 'physicalAssessments', assessment.id);
-        batch.set(
-          ref,
-          sanitizeForFirestore({ ...assessment, userId, updatedAt: new Date().toISOString() }),
-          { merge: true }
-        );
+        ops.push({
+          ref: doc(db, 'users', userId, 'physicalAssessments', assessment.id),
+          data: sanitizeForFirestore({ ...assessment, userId, updatedAt: nowIso }),
+        });
       });
 
       if (
@@ -1031,19 +1072,26 @@ class FirestoreSyncService {
           localNutritionLibrary.recipes.length > 0 ||
           localNutritionLibrary.mealTemplates.length > 0)
       ) {
-        const libRef = doc(db, 'users', userId, 'settings', 'nutritionLibrary');
-        batch.set(
-          libRef,
-          sanitizeForFirestore({
+        ops.push({
+          ref: doc(db, 'users', userId, 'settings', 'nutritionLibrary'),
+          data: sanitizeForFirestore({
             library: localNutritionLibrary,
             userId,
-            updatedAt: new Date().toISOString(),
+            updatedAt: nowIso,
           }),
-          { merge: true }
-        );
+        });
       }
 
-      await batch.commit();
+      // Commit in safe chunks of 400 to stay strictly below Firestore's 500-op batch cap
+      const CHUNK_SIZE = 400;
+      for (let i = 0; i < ops.length; i += CHUNK_SIZE) {
+        const chunk = ops.slice(i, i + CHUNK_SIZE);
+        const batch = writeBatch(db);
+        chunk.forEach(({ ref, data }) => {
+          batch.set(ref, data, { merge: true });
+        });
+        await batch.commit();
+      }
       console.log('Local data successfully seeded to Firestore cloud');
     } catch (error) {
       handleFirestoreError(error, OperationType.WRITE, `users/${userId}/seed`);
@@ -2068,9 +2116,11 @@ class FirestoreSyncService {
 
       const studentFilterId = studentSession?.clientId || null;
 
-      // 1. Forçar busca e mesclagem do histórico completo de treinos concluídos com PSE (somente leitura; escritas pendentes já vão pela fila)
+      // 1. Forçar busca e mesclagem do histórico completo de treinos concluídos com PSE
       const completedRef = collection(db, 'users', targetUid, 'completedWorkouts');
-      const completedSnap = await getDocs(completedRef);
+      const completedSnap = await getDocs(
+        studentFilterId ? query(completedRef, where('clientId', '==', studentFilterId)) : completedRef
+      );
       const completedList: CompletedWorkoutRecord[] = [];
       completedSnap.forEach((docSnap) => {
         const data = docSnap.data() as CompletedWorkoutRecord;
@@ -2084,7 +2134,9 @@ class FirestoreSyncService {
 
       // 2. Forçar busca de snapshots de exercícios ("Concluir e Recolher" com PSE)
       const snapshotsRef = collection(db, 'users', targetUid, 'exerciseSnapshots');
-      const snapshotsSnap = await getDocs(snapshotsRef);
+      const snapshotsSnap = await getDocs(
+        studentFilterId ? query(snapshotsRef, where('clientId', '==', studentFilterId)) : snapshotsRef
+      );
       if (!snapshotsSnap.empty) {
         const snapList: ExerciseFinishedSnapshot[] = [];
         snapshotsSnap.forEach((docSnap) => {
@@ -2096,47 +2148,53 @@ class FirestoreSyncService {
         this.currentCallbacks?.onExerciseSnapshotsChange?.(snapList);
       }
 
-      // 3. Forçar busca e mesclagem de alunos
-      const clientsRef = collection(db, 'users', targetUid, 'clients');
-      const clientsSnap = await getDocs(clientsRef);
-      if (!clientsSnap.empty) {
-        const clientsList: Client[] = [];
-        clientsSnap.forEach((docSnap) => {
-          const data = docSnap.data() as Client;
-          if (studentFilterId && data.id !== studentFilterId) return;
-          clientsList.push(data);
-        });
-        const mergedClients = storage.mergeClients(clientsList);
-        this.currentCallbacks?.onClientsChange?.(mergedClients);
+      // 3. Forçar busca e mesclagem de alunos (aluno busca apenas seu próprio doc)
+      if (studentFilterId) {
+        const ownClientSnap = await getDoc(doc(db, 'users', targetUid, 'clients', studentFilterId));
+        if (ownClientSnap.exists()) {
+          const mergedClients = storage.mergeClients([ownClientSnap.data() as Client]);
+          this.currentCallbacks?.onClientsChange?.(mergedClients);
+        }
+      } else {
+        const clientsRef = collection(db, 'users', targetUid, 'clients');
+        const clientsSnap = await getDocs(clientsRef);
+        if (!clientsSnap.empty) {
+          const clientsList: Client[] = [];
+          clientsSnap.forEach((docSnap) => {
+            clientsList.push(docSnap.data() as Client);
+          });
+          const mergedClients = storage.mergeClients(clientsList);
+          this.currentCallbacks?.onClientsChange?.(mergedClients);
+        }
       }
 
       // 4. Forçar busca e mesclagem de fichas de treino
       const workoutsRef = collection(db, 'users', targetUid, 'workouts');
-      const workoutsSnap = await getDocs(workoutsRef);
-      if (!workoutsSnap.empty) {
-        const workoutsList: WorkoutProgram[] = [];
-        workoutsSnap.forEach((docSnap) => {
-          const data = docSnap.data() as WorkoutProgram;
-          if (studentFilterId && data.clientId !== studentFilterId) return;
-          workoutsList.push(data);
-        });
-        const mergedWorkouts = storage.mergeWorkouts(workoutsList);
-        this.currentCallbacks?.onWorkoutsChange?.(mergedWorkouts);
-      }
+      const workoutsSnap = await getDocs(
+        studentFilterId ? query(workoutsRef, where('clientId', '==', studentFilterId)) : workoutsRef
+      );
+      const workoutsList: WorkoutProgram[] = [];
+      workoutsSnap.forEach((docSnap) => {
+        const data = docSnap.data() as WorkoutProgram;
+        if (studentFilterId && data.clientId !== studentFilterId) return;
+        workoutsList.push(data);
+      });
+      const mergedWorkouts = storage.mergeWorkouts(workoutsList);
+      this.currentCallbacks?.onWorkoutsChange?.(mergedWorkouts);
 
       // 5. Forçar busca e mesclagem da agenda
       const calendarRef = collection(db, 'users', targetUid, 'calendar');
-      const calendarSnap = await getDocs(calendarRef);
-      if (!calendarSnap.empty) {
-        const calendarList: CalendarEvent[] = [];
-        calendarSnap.forEach((docSnap) => {
-          const data = docSnap.data() as CalendarEvent;
-          if (studentFilterId && data.clientId !== studentFilterId) return;
-          calendarList.push(data);
-        });
-        const mergedCalendar = storage.mergeCalendarEvents(calendarList);
-        this.currentCallbacks?.onCalendarChange?.(mergedCalendar);
-      }
+      const calendarSnap = await getDocs(
+        studentFilterId ? query(calendarRef, where('clientId', '==', studentFilterId)) : calendarRef
+      );
+      const calendarList: CalendarEvent[] = [];
+      calendarSnap.forEach((docSnap) => {
+        const data = docSnap.data() as CalendarEvent;
+        if (studentFilterId && data.clientId !== studentFilterId) return;
+        calendarList.push(data);
+      });
+      const mergedCalendar = storage.mergeCalendarEvents(calendarList);
+      this.currentCallbacks?.onCalendarChange?.(mergedCalendar);
 
       // 6. Forçar busca da sessão ativa (somente leitura para evitar gravações redundantes no forceSync)
       const localActiveSession = storage.getActiveSession();
@@ -2171,7 +2229,9 @@ class FirestoreSyncService {
 
       // 8. Forçar busca e mesclagem de planos alimentares (dietPlans)
       const dietPlansRef = collection(db, 'users', targetUid, 'dietPlans');
-      const dietPlansSnap = await getDocs(dietPlansRef);
+      const dietPlansSnap = await getDocs(
+        studentFilterId ? query(dietPlansRef, where('clientId', '==', studentFilterId)) : dietPlansRef
+      );
       const dietPlansList: ClientDietPlan[] = [];
       dietPlansSnap.forEach((docSnap) => {
         const data = docSnap.data() as ClientDietPlan;
@@ -2183,7 +2243,9 @@ class FirestoreSyncService {
 
       // 9. Forçar busca e mesclagem de avaliações físicas (physicalAssessments)
       const assessmentsRef = collection(db, 'users', targetUid, 'physicalAssessments');
-      const assessmentsSnap = await getDocs(assessmentsRef);
+      const assessmentsSnap = await getDocs(
+        studentFilterId ? query(assessmentsRef, where('clientId', '==', studentFilterId)) : assessmentsRef
+      );
       const assessmentsList: PhysicalAssessment[] = [];
       assessmentsSnap.forEach((docSnap) => {
         const data = docSnap.data() as PhysicalAssessment;
