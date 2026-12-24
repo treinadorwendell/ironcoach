@@ -2219,7 +2219,7 @@ export const WorkoutExecutionSection: React.FC<WorkoutExecutionSectionProps> = (
                   <p className="text-xs text-slate-400 max-w-md mx-auto">
                     {isStudentView
                       ? 'Seu treinador ainda não liberou uma ficha de treino para o seu perfil. Assim que o treino for prescrito, ele aparecerá automaticamente aqui.'
-                      : 'Use o Gerador de Treino Automático com periodização personalizada ou monte uma ficha completa na aba “Criar Treino”.'}
+                      : 'Use o Gerador de Treino Automático com periodização personalizada ou monte uma ficha completa em “Criar Treino” no perfil do cliente.'}
                   </p>
                 </div>
 

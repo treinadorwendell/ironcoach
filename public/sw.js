@@ -1,5 +1,5 @@
 // IronCoach PWA Service Worker - 100% Offline Support for Gym / Tablet
-const CACHE_NAME = 'ironcoach-pwa-v3';
+const CACHE_NAME = 'ironcoach-pwa-v4';
 const STATIC_ASSETS = [
   '/',
   '/manifest.json',

@@ -57,6 +57,7 @@ import {
   History,
   ListChecks,
   Activity,
+  ArrowLeft,
   ArrowLeftRight,
   Film,
 } from 'lucide-react';
@@ -96,6 +97,7 @@ interface CreateWorkoutSectionProps {
   onDeleteWorkout?: (workoutId: string) => void;
   onStartExecution: (workout: WorkoutProgram) => void;
   onNavigateToClients?: () => void;
+  onBackToClientProfile?: (clientId: string) => void;
 }
 
 const WEEKDAYS = [
@@ -281,6 +283,7 @@ export const CreateWorkoutSection: React.FC<CreateWorkoutSectionProps> = ({
   onDeleteWorkout,
   onStartExecution,
   onNavigateToClients,
+  onBackToClientProfile,
 }) => {
   // 1. CLIENT SELECTION
   const [clientId, setClientId] = useState<string>(
@@ -3129,6 +3132,23 @@ export const CreateWorkoutSection: React.FC<CreateWorkoutSectionProps> = ({
 
   return (
     <div className="space-y-5 pb-24">
+      {onBackToClientProfile && selectedClient && (
+        <div className="flex items-center justify-between gap-3">
+          <button
+            type="button"
+            onClick={() => onBackToClientProfile(selectedClient.id)}
+            className="inline-flex items-center gap-2 h-9 sm:h-10 lg:h-11 px-3.5 sm:px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-slate-200 hover:text-white border border-slate-800 text-xs sm:text-sm font-bold transition active:scale-95 cursor-pointer touch-manipulation whitespace-nowrap shrink-0"
+          >
+            <ArrowLeft className="w-4 h-4 text-emerald-400 shrink-0" />
+            <span>Voltar ao Perfil do Aluno</span>
+          </button>
+
+          <span className="text-xs font-bold text-slate-400 truncate">
+            {selectedClient.name}
+          </span>
+        </div>
+      )}
+
       {/* 1. SELEÇÃO DE ALUNO DESTACADA */}
       <div className="p-4 sm:p-5 rounded-2xl bg-slate-900 border border-slate-800  space-y-2">
         <label className="text-xs font-bold text-slate-300 uppercase tracking-wider flex items-center gap-1.5 px-1">

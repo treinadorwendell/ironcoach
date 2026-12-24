@@ -952,6 +952,27 @@ class FirestoreSyncService {
       );
       this.activeUnsubscribers.push(unsubProfile);
 
+      // 10. Nutrition Professional Library hydration on login (one-time lightweight read for trainer)
+      if (!initialStudentFilterId) {
+        const nutLibRef = doc(db, 'users', userId, 'settings', 'nutritionLibrary');
+        getDoc(nutLibRef)
+          .then((nutLibSnap) => {
+            if (this.currentUserId !== userId) return;
+            if (nutLibSnap.exists()) {
+              const libData = nutLibSnap.data()?.library as NutritionProfessionalLibrary | undefined;
+              if (libData) {
+                storage.saveNutritionLibrary(libData);
+                if (typeof window !== 'undefined') {
+                  window.dispatchEvent(new Event('ironcoach:data-synced'));
+                }
+              }
+            }
+          })
+          .catch((error) => {
+            handleFirestoreError(error, OperationType.GET, `users/${userId}/settings/nutritionLibrary`);
+          });
+      }
+
       this.isInitialSyncDone = true;
     } catch (err) {
       console.error('Error in subscribeToCloudSync:', err);
@@ -1258,19 +1279,23 @@ class FirestoreSyncService {
 
     const updatedAt = new Date().toISOString();
     try {
-      const batch = writeBatch(db);
-      queuedOps.forEach(({ workout }) => {
-        const docRef = doc(db, 'users', targetUid, 'workouts', workout.id);
-        batch.set(
-          docRef,
-          sanitizeForFirestore({
-            ...workout,
-            userId: targetUid,
-            updatedAt,
-          })
-        );
-      });
-      await batch.commit();
+      const CHUNK_SIZE = 400;
+      for (let i = 0; i < queuedOps.length; i += CHUNK_SIZE) {
+        const chunk = queuedOps.slice(i, i + CHUNK_SIZE);
+        const batch = writeBatch(db);
+        chunk.forEach(({ workout }) => {
+          const docRef = doc(db, 'users', targetUid, 'workouts', workout.id);
+          batch.set(
+            docRef,
+            sanitizeForFirestore({
+              ...workout,
+              userId: targetUid,
+              updatedAt,
+            })
+          );
+        });
+        await batch.commit();
+      }
 
       queuedOps.forEach(({ workout, op }) => {
         const path = `users/${targetUid}/workouts/${workout.id}`;
@@ -1380,20 +1405,24 @@ class FirestoreSyncService {
 
     const path = `users/${targetUid}/calendar/batch`;
     try {
-      const batch = writeBatch(db);
+      const CHUNK_SIZE = 400;
       const nowIso = new Date().toISOString();
-      changedEvents.forEach((evt) => {
-        const ref = doc(db, 'users', targetUid, 'calendar', evt.id);
-        batch.set(
-          ref,
-          sanitizeForFirestore({
-            ...evt,
-            userId: targetUid,
-            updatedAt: nowIso,
-          })
-        );
-      });
-      await batch.commit();
+      for (let i = 0; i < changedEvents.length; i += CHUNK_SIZE) {
+        const chunk = changedEvents.slice(i, i + CHUNK_SIZE);
+        const batch = writeBatch(db);
+        chunk.forEach((evt) => {
+          const ref = doc(db, 'users', targetUid, 'calendar', evt.id);
+          batch.set(
+            ref,
+            sanitizeForFirestore({
+              ...evt,
+              userId: targetUid,
+              updatedAt: nowIso,
+            })
+          );
+        });
+        await batch.commit();
+      }
       changedEvents.forEach((evt) => {
         this.recordPayloadHash(`users/${targetUid}/calendar/${evt.id}`, evt);
       });

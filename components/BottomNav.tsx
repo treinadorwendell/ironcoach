@@ -5,7 +5,6 @@ import { MainNavSection, AppUserRole, StudentNavSection } from '@/types';
 import {
   Users,
   CalendarDays,
-  PlusCircle,
   Flame,
   Dumbbell,
   Utensils,
@@ -49,12 +48,6 @@ export const BottomNav: React.FC<BottomNavProps> = ({
       label: 'Agenda',
       icon: CalendarDays,
       accentColor: 'text-purple-400',
-    },
-    {
-      id: 'criar-treino',
-      label: 'Criar Treino',
-      icon: PlusCircle,
-      accentColor: 'text-amber-400',
     },
     {
       id: 'execucao',
@@ -108,13 +101,16 @@ export const BottomNav: React.FC<BottomNavProps> = ({
       className="BottomNav relative shrink-0 z-40 w-full min-h-[calc(70px+var(--sab))] flex items-center bg-slate-950/95 backdrop-blur-xl border-t border-slate-800 pl-[max(0.375rem,var(--sal))] pr-[max(0.375rem,var(--sar))] sm:pl-[max(1.5rem,var(--sal))] sm:pr-[max(1.5rem,var(--sar))] lg:pl-[max(2.5rem,var(--sal))] lg:pr-[max(2.5rem,var(--sar))] pt-1.5 pb-[calc(var(--sab)+0.375rem)]"
     >
       <div
-        className="w-full max-w-6xl mx-auto grid items-stretch grid-cols-4 gap-1 sm:gap-2 lg:gap-3"
+        className={`w-full max-w-6xl mx-auto grid items-stretch ${
+          isStudent ? 'grid-cols-4' : 'grid-cols-3'
+        } gap-1 sm:gap-2 lg:gap-3`}
       >
         {items.map((item) => {
           const Icon = item.icon;
           const isActive = isStudent
             ? studentSection === item.id
-            : currentSection === item.id;
+            : currentSection === item.id ||
+              (item.id === 'cliente' && currentSection === 'criar-treino');
 
           return (
             <motion.button

@@ -58,6 +58,8 @@ import {
 interface ClientSectionProps {
   clients: Client[];
   trainerProfile?: TrainerProfile | null;
+  initialProfileClientId?: string | null;
+  onConsumeInitialProfileClient?: () => void;
   onOpenTrainerProfile?: () => void;
   onAddClient: (client: Client) => void;
   onUpdateClient: (client: Client, previousEmail?: string) => void;
@@ -152,6 +154,8 @@ export function generateStudentPassword(studentName?: string): string {
 export const ClientSection: React.FC<ClientSectionProps> = ({
   clients,
   trainerProfile,
+  initialProfileClientId,
+  onConsumeInitialProfileClient,
   onOpenTrainerProfile,
   onAddClient,
   onUpdateClient,
@@ -168,8 +172,16 @@ export const ClientSection: React.FC<ClientSectionProps> = ({
   const [clientToDelete, setClientToDelete] = useState<Client | null>(null);
 
   // Selected Student Profile Page State
-  const [selectedProfileClientId, setSelectedProfileClientId] = useState<string | null>(null);
+  const [selectedProfileClientId, setSelectedProfileClientId] = useState<string | null>(
+    () => initialProfileClientId || null
+  );
   const [profileSubView, setProfileSubView] = useState<'menu' | 'informacoes' | 'historico' | 'nutricao' | 'avaliacao'>('menu');
+
+  useEffect(() => {
+    if (initialProfileClientId) {
+      onConsumeInitialProfileClient?.();
+    }
+  }, [initialProfileClientId, onConsumeInitialProfileClient]);
 
   // Completed workouts history state
   const [completedWorkouts, setCompletedWorkouts] = useState<CompletedWorkoutRecord[]>(() => {
@@ -1662,8 +1674,21 @@ export const ClientSection: React.FC<ClientSectionProps> = ({
                   </div>
                 </div>
 
-                {/* Botões de Ação Rápida: Nutrição, Editar Cadastro e Excluir */}
-                <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 self-start">
+                {/* Botões de Ação Rápida: Criar Treino, Nutrição, Editar Cadastro e Excluir */}
+                <div className="grid grid-cols-2 sm:flex sm:items-center gap-1.5 sm:gap-2 shrink-0 self-start">
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onCreateWorkoutForClient(client);
+                    }}
+                    className="w-9 h-9 sm:w-10 sm:h-10 lg:w-11 lg:h-11 rounded-xl bg-cyan-950/50 hover:bg-cyan-900/60 text-cyan-400 hover:text-cyan-300 border border-slate-800 flex items-center justify-center active:scale-95 transition cursor-pointer touch-manipulation shrink-0"
+                    title="Criar Treino para o Aluno"
+                    aria-label={`Criar treino para ${client.name}`}
+                  >
+                    <FilePlus className="w-4 h-4 sm:w-4.5 sm:h-4.5" />
+                  </button>
+
                   <button
                     type="button"
                     onClick={(e) => {

@@ -60,6 +60,7 @@ export default function Home() {
 
   // Cross-navigation context
   const [preSelectedClientId, setPreSelectedClientId] = useState<string | undefined>(undefined);
+  const [returnToProfileClientId, setReturnToProfileClientId] = useState<string | null>(null);
   const [activeWorkoutForExecution, setActiveWorkoutForExecution] =
     useState<WorkoutProgram | null>(null);
   const [hasActiveRunningSession, setHasActiveRunningSession] = useState(false);
@@ -128,6 +129,7 @@ export default function Home() {
     // 3. Listen to Firebase Auth & Subscribe to real-time Cloud Sync
     let authSequenceId = 0;
     const unsubAuth = onAuthStateChanged(auth, (user) => {
+      clearTimeout(timer);
       const currentSeq = ++authSequenceId;
 
       if (!user) {
@@ -416,6 +418,17 @@ export default function Home() {
     if (activeWorkoutForExecution?.clientId === clientId) {
       setActiveWorkoutForExecution(updatedWorkouts[0] || null);
     }
+    if (preSelectedClientId === clientId) {
+      setPreSelectedClientId(undefined);
+    }
+    if (returnToProfileClientId === clientId) {
+      setReturnToProfileClientId(null);
+    }
+    if (activeStudentId === clientId) {
+      const nextStudentId = updatedClients[0]?.id || '';
+      setActiveStudentId(nextStudentId);
+      storage.saveActiveStudentId(nextStudentId);
+    }
   };
 
   // WORKOUT HANDLERS
@@ -638,17 +651,20 @@ export default function Home() {
     }
     setExecutionNavTrigger((prev) => prev + 1);
     setCurrentSection('execucao');
+    mainScrollRef.current?.scrollTo({ top: 0 });
   };
 
   const handleCreateWorkoutForClient = (client: Client) => {
     setPreSelectedClientId(client.id);
     setCurrentSection('criar-treino');
+    mainScrollRef.current?.scrollTo({ top: 0 });
   };
 
   const handleStartExecutionFromBuilder = (workout: WorkoutProgram) => {
     setActiveWorkoutForExecution(workout);
     setExecutionNavTrigger((prev) => prev + 1);
     setCurrentSection('execucao');
+    mainScrollRef.current?.scrollTo({ top: 0 });
   };
 
   // Active student name in execution
@@ -914,6 +930,8 @@ export default function Home() {
                   <ClientSection
                     clients={clients}
                     trainerProfile={trainerProfile}
+                    initialProfileClientId={returnToProfileClientId}
+                    onConsumeInitialProfileClient={() => setReturnToProfileClientId(null)}
                     onOpenTrainerProfile={() => setIsTrainerProfileModalOpen(true)}
                     onAddClient={handleAddClient}
                     onUpdateClient={handleUpdateClient}
@@ -962,7 +980,16 @@ export default function Home() {
                     onSaveWorkoutsBatch={handleSaveWorkoutsBatch}
                     onDeleteWorkout={handleDeleteWorkout}
                     onStartExecution={handleStartExecutionFromBuilder}
-                    onNavigateToClients={() => setCurrentSection('cliente')}
+                    onNavigateToClients={() => {
+                      setReturnToProfileClientId(null);
+                      setCurrentSection('cliente');
+                      mainScrollRef.current?.scrollTo({ top: 0 });
+                    }}
+                    onBackToClientProfile={(clientId) => {
+                      setReturnToProfileClientId(clientId);
+                      setCurrentSection('cliente');
+                      mainScrollRef.current?.scrollTo({ top: 0 });
+                    }}
                   />
                 </motion.div>
               )}
@@ -984,10 +1011,10 @@ export default function Home() {
                     calendarEvents={calendarEvents}
                     onSelectWorkout={(w) => setActiveWorkoutForExecution(w)}
                     onSaveWorkoutsBatch={handleSaveWorkoutsBatch}
-                    onNavigateToClients={() => setCurrentSection('cliente')}
-                    onNavigateToCreateWorkout={(clientId) => {
-                      setPreSelectedClientId(clientId);
-                      setCurrentSection('criar-treino');
+                    onNavigateToClients={() => {
+                      setReturnToProfileClientId(null);
+                      setCurrentSection('cliente');
+                      mainScrollRef.current?.scrollTo({ top: 0 });
                     }}
                     onConfirmWorkoutCompletedInAgenda={handleConfirmWorkoutCompletedInAgenda}
                     onFinishWorkout={() => {
@@ -1038,6 +1065,7 @@ export default function Home() {
               }
               setExecutionNavTrigger((prev) => prev + 1);
             }
+            setReturnToProfileClientId(null);
             setCurrentSection(sec);
             mainScrollRef.current?.scrollTo({ top: 0 });
           }}
