@@ -176,9 +176,18 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
           return;
         }
 
+        const prevStudentSession = storage.getStudentSession();
+        const prevAppRole = storage.getAppRole();
         storage.saveStudentSession(null);
         storage.saveAppRole('trainer');
-        const user = await loginWithEmail(cleanEmail, password);
+        let user: User;
+        try {
+          user = await loginWithEmail(cleanEmail, password);
+        } catch (loginErr) {
+          storage.saveStudentSession(prevStudentSession);
+          storage.saveAppRole(prevAppRole);
+          throw loginErr;
+        }
         setSuccessMessage(
           `Bem-vindo de volta${user.displayName ? `, ${user.displayName}` : ''}! Sincronizando dados do treinador...`
         );

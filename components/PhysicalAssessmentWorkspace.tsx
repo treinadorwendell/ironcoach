@@ -347,12 +347,12 @@ export const PhysicalAssessmentWorkspace: React.FC<PhysicalAssessmentWorkspacePr
     e.preventDefault();
     setFormError(null);
 
-    if (parsedWeight <= 0) {
-      setFormError('Informe um peso corporal válido em kg.');
+    if (parsedWeight <= 0 || parsedWeight > 400) {
+      setFormError('Informe um peso corporal válido em kg (entre 1 e 400 kg).');
       return;
     }
-    if (parsedHeight < 50) {
-      setFormError('Informe uma altura válida em cm (ex: 175).');
+    if (parsedHeight < 50 || parsedHeight > 260) {
+      setFormError('Informe uma altura válida em cm (entre 50 e 260 cm).');
       return;
     }
 

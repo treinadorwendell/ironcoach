@@ -19,6 +19,11 @@ class NotificationService {
   private activeSessionId: string | null = null;
   private lastNotificationTimestamp: number = 0;
   private countdownBeepedSeconds: Set<number> = new Set<number>();
+  private isMuted: boolean = false;
+
+  public setMuted(muted: boolean) {
+    this.isMuted = muted;
+  }
 
   constructor() {
     this.initBackgroundWorker();
@@ -170,7 +175,9 @@ class NotificationService {
     if (remainingSecs <= 5 && remainingSecs >= 1) {
       if (!this.countdownBeepedSeconds.has(remainingSecs)) {
         this.countdownBeepedSeconds.add(remainingSecs);
-        sounds.playCountdownBeep(remainingSecs);
+        if (!this.isMuted) {
+          sounds.playCountdownBeep(remainingSecs);
+        }
       }
     }
 

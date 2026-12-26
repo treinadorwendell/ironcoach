@@ -567,7 +567,13 @@ export const WorkoutHistoryPage: React.FC<WorkoutHistoryPageProps> = ({
                         </span>
                         <span className="text-slate-500">•</span>
                         <span className="text-xs font-bold text-amber-400">
-                          {workout.splitName || workout.programName}
+                          {workout.programName &&
+                          workout.splitName &&
+                          workout.programName.trim().toLowerCase() !==
+                            workout.splitName.trim().toLowerCase() &&
+                          workout.splitName.trim().toLowerCase() !== 'treino realizado'
+                            ? `${workout.programName} • ${workout.splitName}`
+                            : workout.splitName || workout.programName}
                         </span>
                       </div>
 

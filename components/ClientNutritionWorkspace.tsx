@@ -315,7 +315,7 @@ export const ClientNutritionWorkspace: React.FC<ClientNutritionWorkspaceProps> =
       hydrationConfig: updatedConfig,
       updatedAt: new Date().toISOString(),
     };
-    persistPlan(updatedPlan, 'Metas de hidratação atualizadas!');
+    persistPlan(updatedPlan, 'Metas de hidratação atualizadas!', true);
   };
 
   const todayDateStr = useMemo(() => getLocalDateIso(), []);

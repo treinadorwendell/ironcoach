@@ -56,6 +56,10 @@ export const StudentDietView: React.FC<StudentDietViewProps> = ({ client }) => {
   const [expandedSubItemIds, setExpandedSubItemIds] = useState<Record<string, boolean>>({});
   const [selectedRecipeModal, setSelectedRecipeModal] = useState<NutritionRecipe | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const [isCustomWaterOpen, setIsCustomWaterOpen] = useState<boolean>(false);
+  const [customWaterInput, setCustomWaterInput] = useState<string>('');
+  const [customWaterError, setCustomWaterError] = useState<string | null>(null);
+  const customWaterInputRef = useRef<HTMLInputElement | null>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const showToast = (message: string, durationMs = 2300) => {
@@ -72,6 +76,15 @@ export const StudentDietView: React.FC<StudentDietViewProps> = ({ client }) => {
       if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     };
   }, []);
+
+  useEffect(() => {
+    if (isCustomWaterOpen) {
+      const focusTimer = setTimeout(() => {
+        customWaterInputRef.current?.focus();
+      }, 60);
+      return () => clearTimeout(focusTimer);
+    }
+  }, [isCustomWaterOpen]);
 
   // Sync diet plan and trainer recipe library when client changes or cloud data updates
   useEffect(() => {
@@ -140,6 +153,7 @@ export const StudentDietView: React.FC<StudentDietViewProps> = ({ client }) => {
   const handleAddWaterMl = (deltaMl: number) => {
     if (!dietPlan) return;
     const nextVal = Math.max(0, currentWaterMl + deltaMl);
+    const effectiveDelta = nextVal - currentWaterMl;
     const updatedConfig = {
       ...(dietPlan.hydrationConfig || {
         mlPerKg: 40,
@@ -160,11 +174,42 @@ export const StudentDietView: React.FC<StudentDietViewProps> = ({ client }) => {
     storage.saveClientDietPlan(updatedPlan);
     cloudSync.syncDietPlan(updatedPlan);
     showToast(
-      deltaMl > 0
-        ? `+${deltaMl}ml registrados na sua meta de hoje!`
-        : `${deltaMl}ml ajustados.`,
+      effectiveDelta > 0
+        ? `+${effectiveDelta}ml registrados na sua meta de hoje!`
+        : effectiveDelta < 0
+        ? `${effectiveDelta}ml ajustados.`
+        : 'Total diário já está em 0ml.',
       2200
     );
+  };
+
+  const MAX_CUSTOM_WATER_ML = 5000;
+
+  const parseCustomWaterMl = (): number | null => {
+    const cleaned = customWaterInput.trim();
+    if (!cleaned || !/^\d+$/.test(cleaned)) return null;
+    const parsed = parseInt(cleaned, 10);
+    if (!Number.isFinite(parsed) || parsed <= 0 || parsed > MAX_CUSTOM_WATER_ML) {
+      return null;
+    }
+    return parsed;
+  };
+
+  const parsedCustomWaterMl = parseCustomWaterMl();
+
+  const handleApplyCustomWater = (direction: 1 | -1) => {
+    const amount = parseCustomWaterMl();
+    if (amount === null) {
+      setCustomWaterError(`Informe um valor inteiro entre 1 e ${MAX_CUSTOM_WATER_ML} ml.`);
+      return;
+    }
+    if (direction === -1 && currentWaterMl <= 0) {
+      setCustomWaterError('Não há água registrada hoje para diminuir.');
+      return;
+    }
+    setCustomWaterError(null);
+    handleAddWaterMl(direction * amount);
+    setCustomWaterInput('');
   };
 
   const handleSwapWithApprovedSubstitution = (
@@ -411,7 +456,7 @@ export const StudentDietView: React.FC<StudentDietViewProps> = ({ client }) => {
       </div>
 
       {/* Interactive Daily Hydration Tracker */}
-      <div className="p-4 rounded-2xl bg-slate-900/95 border border-slate-800  space-y-3">
+      <div className="p-4 rounded-2xl bg-slate-900 border border-slate-800 space-y-3">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div className="flex items-center gap-2.5">
             <div className="w-9 h-9 rounded-xl bg-cyan-500/15 border border-slate-800 text-cyan-400 flex items-center justify-center shrink-0">
@@ -445,47 +490,152 @@ export const StudentDietView: React.FC<StudentDietViewProps> = ({ client }) => {
           />
         </div>
 
-        {/* Water Quick Add Buttons */}
-        <div className="flex items-center justify-between gap-2 flex-wrap pt-1">
+        {/* Water Quick Add Buttons + Custom Toggle */}
+        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2.5 pt-1">
           <span className="text-[11px] text-slate-400">
             Incluindo +{dietPlan.hydrationConfig?.extraWorkoutMl || 500}ml para dias de treino
           </span>
-          <div className="flex items-center gap-1.5 flex-wrap">
-            <button
-              type="button"
-              onClick={() => handleAddWaterMl(-200)}
-              disabled={currentWaterMl <= 0}
-              className="px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-slate-300 text-xs font-bold flex items-center gap-1 transition active:scale-95 cursor-pointer"
-            >
-              <Minus className="w-3.5 h-3.5" />
-              <span>200ml</span>
-            </button>
+
+          <div className="grid grid-cols-2 sm:flex sm:items-center sm:flex-wrap gap-2">
             <button
               type="button"
               onClick={() => handleAddWaterMl(200)}
-              className="px-3 py-1.5 rounded-xl bg-cyan-950/80 hover:bg-cyan-900 border border-slate-800 text-cyan-300 text-xs font-bold flex items-center gap-1 transition active:scale-95 cursor-pointer"
+              className="min-h-[44px] sm:min-h-[40px] px-3 py-2 rounded-xl bg-cyan-950/80 hover:bg-cyan-900 border border-slate-800 text-cyan-300 text-xs font-bold flex items-center justify-center gap-1 transition active:scale-95 cursor-pointer whitespace-nowrap touch-manipulation"
             >
-              <Plus className="w-3.5 h-3.5" />
-              <span>200ml</span>
+              <Plus className="w-3.5 h-3.5 shrink-0" />
+              <span className="tabular-nums">200ml</span>
             </button>
             <button
               type="button"
               onClick={() => handleAddWaterMl(300)}
-              className="px-3 py-1.5 rounded-xl bg-cyan-950/80 hover:bg-cyan-900 border border-slate-800 text-cyan-300 text-xs font-bold flex items-center gap-1 transition active:scale-95 cursor-pointer"
+              className="min-h-[44px] sm:min-h-[40px] px-3 py-2 rounded-xl bg-cyan-950/80 hover:bg-cyan-900 border border-slate-800 text-cyan-300 text-xs font-bold flex items-center justify-center gap-1 transition active:scale-95 cursor-pointer whitespace-nowrap touch-manipulation"
             >
-              <Plus className="w-3.5 h-3.5" />
-              <span>300ml</span>
+              <Plus className="w-3.5 h-3.5 shrink-0" />
+              <span className="tabular-nums">300ml</span>
             </button>
             <button
               type="button"
               onClick={() => handleAddWaterMl(500)}
-              className="px-3 py-1.5 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-bold flex items-center gap-1  transition active:scale-95 cursor-pointer"
+              className="min-h-[44px] sm:min-h-[40px] px-3 py-2 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-bold flex items-center justify-center gap-1 transition active:scale-95 cursor-pointer whitespace-nowrap touch-manipulation"
             >
-              <Plus className="w-3.5 h-3.5" />
-              <span>500ml</span>
+              <Plus className="w-3.5 h-3.5 shrink-0" />
+              <span className="tabular-nums">500ml</span>
+            </button>
+            <button
+              type="button"
+              aria-expanded={isCustomWaterOpen}
+              onClick={() => {
+                setCustomWaterError(null);
+                setIsCustomWaterOpen((prev) => !prev);
+              }}
+              className={`min-h-[44px] sm:min-h-[40px] px-3 py-2 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 transition active:scale-95 cursor-pointer whitespace-nowrap touch-manipulation ${
+                isCustomWaterOpen
+                  ? 'bg-slate-800 border-cyan-500 text-cyan-300'
+                  : 'bg-slate-950 hover:bg-slate-800 border-slate-700 text-slate-200'
+              }`}
+            >
+              <span>Personalizado</span>
+              {isCustomWaterOpen ? (
+                <ChevronUp className="w-3.5 h-3.5 shrink-0" />
+              ) : (
+                <ChevronDown className="w-3.5 h-3.5 shrink-0" />
+              )}
             </button>
           </div>
         </div>
+
+        {/* Inline Expandable Custom Water Panel */}
+        {isCustomWaterOpen && (
+          <div className="pt-3 border-t border-slate-800 space-y-2.5 animate-in fade-in duration-150">
+            <div className="flex items-center justify-between gap-2">
+              <label
+                htmlFor="custom-water-ml-input"
+                className="text-xs font-semibold text-slate-300"
+              >
+                Quantidade personalizada (ml)
+              </label>
+              <button
+                type="button"
+                aria-label="Fechar ajuste personalizado"
+                onClick={() => {
+                  setCustomWaterError(null);
+                  setIsCustomWaterOpen(false);
+                }}
+                className="min-w-[36px] min-h-[36px] rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 flex items-center justify-center transition cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+              <div className="relative flex-1 min-w-0">
+                <input
+                  ref={customWaterInputRef}
+                  id="custom-water-ml-input"
+                  type="text"
+                  inputMode="numeric"
+                  pattern="[0-9]*"
+                  autoComplete="off"
+                  placeholder="Ex.: 250, 750, 1000"
+                  value={customWaterInput}
+                  onChange={(e) => {
+                    const onlyDigits = e.target.value.replace(/\D/g, '').slice(0, 4);
+                    setCustomWaterInput(onlyDigits);
+                    if (customWaterError) setCustomWaterError(null);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      handleApplyCustomWater(1);
+                    } else if (e.key === 'Escape') {
+                      e.preventDefault();
+                      setCustomWaterError(null);
+                      setIsCustomWaterOpen(false);
+                    }
+                  }}
+                  className="w-full min-h-[44px] pl-3.5 pr-11 py-2 rounded-xl bg-slate-950 border border-slate-700 focus:border-cyan-500 focus:outline-none text-sm font-bold text-white placeholder:text-slate-500 tabular-nums"
+                />
+                <span className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400">
+                  ml
+                </span>
+              </div>
+
+              <div className="grid grid-cols-2 sm:flex sm:items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => handleApplyCustomWater(-1)}
+                  disabled={parsedCustomWaterMl === null || currentWaterMl <= 0}
+                  className="min-h-[44px] px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-40 disabled:cursor-not-allowed border border-slate-700 text-amber-300 text-xs font-bold flex items-center justify-center gap-1.5 transition active:scale-95 cursor-pointer whitespace-nowrap touch-manipulation"
+                >
+                  <Minus className="w-4 h-4 shrink-0" />
+                  <span>Diminuir</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleApplyCustomWater(1)}
+                  disabled={parsedCustomWaterMl === null}
+                  className="min-h-[44px] px-4 py-2 rounded-xl bg-cyan-600 hover:bg-cyan-500 disabled:opacity-40 disabled:cursor-not-allowed text-white text-xs font-bold flex items-center justify-center gap-1.5 transition active:scale-95 cursor-pointer whitespace-nowrap touch-manipulation"
+                >
+                  <Plus className="w-4 h-4 shrink-0" />
+                  <span>Adicionar</span>
+                </button>
+              </div>
+            </div>
+
+            <p
+              className={`text-[11px] ${
+                customWaterError || (customWaterInput.trim() && parsedCustomWaterMl === null)
+                  ? 'text-amber-400 font-semibold'
+                  : 'text-slate-400'
+              }`}
+            >
+              {customWaterError ||
+                (customWaterInput.trim() && parsedCustomWaterMl === null
+                  ? `Informe um valor inteiro entre 1 e ${MAX_CUSTOM_WATER_ML} ml.`
+                  : `Informe de 1 a ${MAX_CUSTOM_WATER_ML} ml para somar ou corrigir o total de hoje (mínimo 0 ml).`)}
+            </p>
+          </div>
+        )}
       </div>
 
       {/* Cardápio Button that transforms into a Dropdown with the Cardápio Name & Meals */}

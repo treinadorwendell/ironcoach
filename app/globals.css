@@ -60,6 +60,16 @@
     text-shadow: none !important;
   }
 
+  /* Bordas sólidas e limpas no mobile: remove qualquer desfoque/degradê em extremidades */
+  @media (max-width: 1023px) {
+    *, *::before, *::after {
+      -webkit-backdrop-filter: none !important;
+      backdrop-filter: none !important;
+      border-image: none !important;
+      box-shadow: none !important;
+    }
+  }
+
   html, body {
     width: 100%;
     overflow-x: hidden;

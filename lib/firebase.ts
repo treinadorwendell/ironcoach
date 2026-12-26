@@ -764,9 +764,7 @@ class FirestoreSyncService {
             list.push(data);
           });
           const merged = storage.mergeCompletedWorkouts(list);
-          if (merged.length > 0) {
-            callbacks.onCompletedWorkoutsChange?.(merged);
-          }
+          callbacks.onCompletedWorkoutsChange?.(merged);
         },
         (error) => {
           handleFirestoreError(error, OperationType.LIST, `users/${userId}/completedWorkouts`);
@@ -792,6 +790,15 @@ class FirestoreSyncService {
             }
             const localCurrent = storage.getActiveSession();
             if (localCurrent && localCurrent.isStarted) {
+              return;
+            }
+            // Prevent a shared remote null clear from wiping a student's local in-progress session
+            if (
+              studentFilterId &&
+              (!session || !session.clientId) &&
+              localCurrent &&
+              localCurrent.clientId === studentFilterId
+            ) {
               return;
             }
             storage.saveActiveSession(session);
@@ -1879,10 +1886,12 @@ class FirestoreSyncService {
             updatedAt: new Date().toISOString(),
           })
         );
+        this.recordPayloadHash(`users/${targetUid}/workouts/${workout.id}`, workout);
         break;
       }
       case 'DELETE_WORKOUT': {
         await deleteDoc(doc(db, 'users', targetUid, 'workouts', op.entityId));
+        this.lastWrittenPayloadHashes.delete(`users/${targetUid}/workouts/${op.entityId}`);
         break;
       }
       case 'UPSERT_CALENDAR_EVENT': {
@@ -1895,10 +1904,12 @@ class FirestoreSyncService {
             updatedAt: new Date().toISOString(),
           })
         );
+        this.recordPayloadHash(`users/${targetUid}/calendar/${event.id}`, event);
         break;
       }
       case 'DELETE_CALENDAR_EVENT': {
         await deleteDoc(doc(db, 'users', targetUid, 'calendar', op.entityId));
+        this.lastWrittenPayloadHashes.delete(`users/${targetUid}/calendar/${op.entityId}`);
         break;
       }
       case 'UPSERT_COMPLETED_WORKOUT': {
@@ -1910,10 +1921,12 @@ class FirestoreSyncService {
             userId: targetUid,
           })
         );
+        this.recordPayloadHash(`users/${targetUid}/completedWorkouts/${record.id}`, record);
         break;
       }
       case 'DELETE_COMPLETED_WORKOUT': {
         await deleteDoc(doc(db, 'users', targetUid, 'completedWorkouts', op.entityId));
+        this.lastWrittenPayloadHashes.delete(`users/${targetUid}/completedWorkouts/${op.entityId}`);
         break;
       }
       case 'UPSERT_ACTIVE_SESSION': {
@@ -1926,6 +1939,7 @@ class FirestoreSyncService {
             updatedAt: new Date().toISOString(),
           })
         );
+        this.recordPayloadHash(`users/${targetUid}/settings/activeSession`, session);
         break;
       }
       case 'UPSERT_EXERCISE_SNAPSHOT': {
@@ -1964,10 +1978,12 @@ class FirestoreSyncService {
             updatedAt: new Date().toISOString(),
           })
         );
+        this.recordPayloadHash(`users/${targetUid}/dietPlans/${plan.id}`, plan);
         break;
       }
       case 'DELETE_DIET_PLAN': {
         await deleteDoc(doc(db, 'users', targetUid, 'dietPlans', op.entityId));
+        this.lastWrittenPayloadHashes.delete(`users/${targetUid}/dietPlans/${op.entityId}`);
         break;
       }
       case 'UPSERT_PHYSICAL_ASSESSMENT': {
@@ -1980,6 +1996,7 @@ class FirestoreSyncService {
             updatedAt: new Date().toISOString(),
           })
         );
+        this.recordPayloadHash(`users/${targetUid}/physicalAssessments/${assessment.id}`, assessment);
         break;
       }
       case 'DELETE_PHYSICAL_ASSESSMENT': {
@@ -2157,9 +2174,7 @@ class FirestoreSyncService {
         completedList.push(data);
       });
       const mergedCompleted = storage.mergeCompletedWorkouts(completedList);
-      if (mergedCompleted.length > 0) {
-        this.currentCallbacks?.onCompletedWorkoutsChange?.(mergedCompleted);
-      }
+      this.currentCallbacks?.onCompletedWorkoutsChange?.(mergedCompleted);
 
       // 2. Forçar busca de snapshots de exercícios ("Concluir e Recolher" com PSE)
       const snapshotsRef = collection(db, 'users', targetUid, 'exerciseSnapshots');
@@ -2235,7 +2250,19 @@ class FirestoreSyncService {
         const cloudSession = (data?.session as ActiveWorkoutSession | null) ?? null;
         const belongsToStudent =
           !studentFilterId || !cloudSession || !cloudSession.clientId || cloudSession.clientId === studentFilterId;
-        if (belongsToStudent && !hasLocalStarted && !(cloudSession && Date.now() - this.lastSessionClearedAt < 5000)) {
+        const protectStudentLocal =
+          Boolean(
+            studentFilterId &&
+              (!cloudSession || !cloudSession.clientId) &&
+              localActiveSession &&
+              localActiveSession.clientId === studentFilterId
+          );
+        if (
+          belongsToStudent &&
+          !protectStudentLocal &&
+          !hasLocalStarted &&
+          !(cloudSession && Date.now() - this.lastSessionClearedAt < 5000)
+        ) {
           storage.saveActiveSession(cloudSession);
           this.currentCallbacks?.onActiveSessionChange?.(cloudSession);
         }

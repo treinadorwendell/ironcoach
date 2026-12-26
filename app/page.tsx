@@ -325,10 +325,10 @@ export default function Home() {
     };
     updateActiveRunningSession();
     window.addEventListener('ironcoach:active-session-updated', updateActiveRunningSession);
-    const interval = setInterval(updateActiveRunningSession, 1500);
+    window.addEventListener('storage', updateActiveRunningSession);
     return () => {
-      clearInterval(interval);
       window.removeEventListener('ironcoach:active-session-updated', updateActiveRunningSession);
+      window.removeEventListener('storage', updateActiveRunningSession);
     };
   }, []);
 
@@ -415,8 +415,19 @@ export default function Home() {
       cloudSync.removeDietPlan(clientDietPlan.id);
     }
 
+    // Cascade clean up completed workouts
+    const removedCompletedIds = storage.deleteCompletedWorkoutsByClient(clientId);
+    removedCompletedIds.forEach((cwId) => cloudSync.removeCompletedWorkout(cwId));
+
+    // Clear active session if it belongs to the deleted client
+    const runningSession = storage.getActiveSession();
+    if (runningSession?.clientId === clientId) {
+      storage.saveActiveSession(null, clientId, runningSession.programId);
+      cloudSync.syncActiveSession(null);
+    }
+
     if (activeWorkoutForExecution?.clientId === clientId) {
-      setActiveWorkoutForExecution(updatedWorkouts[0] || null);
+      setActiveWorkoutForExecution(null);
     }
     if (preSelectedClientId === clientId) {
       setPreSelectedClientId(undefined);
@@ -467,26 +478,49 @@ export default function Home() {
   };
 
   const handleDeleteWorkout = (workoutId: string) => {
+    const deletedWorkout = workouts.find((w) => w.id === workoutId);
     const updated = workouts.filter((w) => w.id !== workoutId);
     setWorkouts(updated);
     storage.saveWorkouts(updated);
     cloudSync.removeWorkout(workoutId);
+
+    const runningSession = storage.getActiveSession();
+    if (runningSession?.programId === workoutId) {
+      storage.saveActiveSession(null, runningSession.clientId, workoutId);
+      cloudSync.syncActiveSession(null);
+    }
+
     if (activeWorkoutForExecution?.id === workoutId) {
-      setActiveWorkoutForExecution(updated[0] || null);
+      const sameClientNext = deletedWorkout
+        ? updated.find((w) => w.clientId === deletedWorkout.clientId) || null
+        : null;
+      setActiveWorkoutForExecution(sameClientNext);
     }
   };
 
-  // CALENDAR HANDLERS (Sincroniza com o Firestore de acordo com o status do agendamento)
-  const hasCalendarStatusChanged = (prev: CalendarEvent | undefined, next: CalendarEvent): boolean => {
-    if (!prev) return Boolean(next.status);
-    if (prev.status !== next.status) return true;
-    if (
-      next.status === 'reagendado' &&
-      (prev.rescheduledDate !== next.rescheduledDate || prev.rescheduledTime !== next.rescheduledTime)
-    ) {
-      return true;
-    }
-    return false;
+  // CALENDAR HANDLERS (Sincroniza com o Firestore qualquer criação ou alteração relevante do agendamento)
+  const hasCalendarEventChanged = (prev: CalendarEvent | undefined, next: CalendarEvent): boolean => {
+    if (!prev) return true;
+    const prevRecDays = (prev.recurringDays || []).join(',');
+    const nextRecDays = (next.recurringDays || []).join(',');
+    const prevRecExc = (prev.recurringExceptions || []).join(',');
+    const nextRecExc = (next.recurringExceptions || []).join(',');
+    return (
+      prev.clientId !== next.clientId ||
+      prev.clientName !== next.clientName ||
+      prev.title !== next.title ||
+      prev.date !== next.date ||
+      prev.startTime !== next.startTime ||
+      prev.endTime !== next.endTime ||
+      prev.status !== next.status ||
+      (prev.notes || '') !== (next.notes || '') ||
+      (prev.rescheduledDate || '') !== (next.rescheduledDate || '') ||
+      (prev.rescheduledTime || '') !== (next.rescheduledTime || '') ||
+      prevRecDays !== nextRecDays ||
+      (prev.recurringEndDate || '') !== (next.recurringEndDate || '') ||
+      prevRecExc !== nextRecExc ||
+      (prev.recurringParentId || '') !== (next.recurringParentId || '')
+    );
   };
 
   const handleAddCalendarEvent = (newEvent: CalendarEvent) => {
@@ -507,12 +541,12 @@ export default function Home() {
       };
       updated = [...calendarEvents];
       updated[existingIndex] = mergedEvt;
-      if (hasCalendarStatusChanged(prevEvt, mergedEvt)) {
+      if (hasCalendarEventChanged(prevEvt, mergedEvt)) {
         cloudSync.syncCalendarEvent(mergedEvt);
       }
     } else {
       updated = [newEvent, ...calendarEvents];
-      if (hasCalendarStatusChanged(undefined, newEvent)) {
+      if (hasCalendarEventChanged(undefined, newEvent)) {
         cloudSync.syncCalendarEvent(newEvent);
       }
     }
@@ -541,12 +575,12 @@ export default function Home() {
           id: prevEvt.id,
         };
         updated[existingIndex] = mergedEvt;
-        if (hasCalendarStatusChanged(prevEvt, mergedEvt)) {
+        if (hasCalendarEventChanged(prevEvt, mergedEvt)) {
           toSync.push(mergedEvt);
         }
       } else {
         updated.unshift(newEvent);
-        if (hasCalendarStatusChanged(undefined, newEvent)) {
+        if (hasCalendarEventChanged(undefined, newEvent)) {
           toSync.push(newEvent);
         }
       }
@@ -561,13 +595,13 @@ export default function Home() {
 
   const handleUpdateCalendarEvent = (updatedEvent: CalendarEvent) => {
     const existing = calendarEvents.find((e) => e.id === updatedEvent.id);
-    const statusChanged = hasCalendarStatusChanged(existing, updatedEvent);
+    const hasChanged = hasCalendarEventChanged(existing, updatedEvent);
     const updated = calendarEvents.map((e) =>
       e.id === updatedEvent.id ? updatedEvent : e
     );
     setCalendarEvents(updated);
     storage.saveCalendarEvents(updated);
-    if (statusChanged) {
+    if (hasChanged) {
       cloudSync.syncCalendarEvent(updatedEvent);
     }
   };
@@ -606,7 +640,7 @@ export default function Home() {
       };
       updated = [...calendarEvents];
       updated[existingIndex] = updatedEvt;
-      if (hasCalendarStatusChanged(existing, updatedEvt)) {
+      if (hasCalendarEventChanged(existing, updatedEvt)) {
         cloudSync.syncCalendarEvent(updatedEvt);
       }
     } else {
@@ -645,10 +679,8 @@ export default function Home() {
 
   // CROSS-TAB ACTIONS
   const handleStartWorkoutForClient = (client: Client) => {
-    const clientWorkout = workouts.find((w) => w.clientId === client.id) || workouts[0];
-    if (clientWorkout) {
-      setActiveWorkoutForExecution(clientWorkout);
-    }
+    const clientWorkout = workouts.find((w) => w.clientId === client.id) || null;
+    setActiveWorkoutForExecution(clientWorkout);
     setExecutionNavTrigger((prev) => prev + 1);
     setCurrentSection('execucao');
     mainScrollRef.current?.scrollTo({ top: 0 });
@@ -1030,7 +1062,7 @@ export default function Home() {
 
         {/* Toast Notificação de Sincronização após Inatividade com o Firestore */}
         {syncNotice && (
-          <div className="fixed top-[calc(var(--sat)+4.25rem)] left-1/2 -translate-x-1/2 z-50 flex items-center gap-2.5 px-4 py-2 rounded-2xl bg-slate-900/95 border border-slate-800  backdrop-blur-md text-emerald-300 text-xs font-bold animate-in fade-in slide-in-from-top-3 duration-200 pointer-events-none max-w-[92vw]">
+          <div className="fixed top-[calc(var(--sat)+4.25rem)] left-1/2 -translate-x-1/2 z-50 flex items-center gap-2.5 px-4 py-2 rounded-2xl bg-slate-900 lg:bg-slate-900/95 border border-slate-800 lg:backdrop-blur-md text-emerald-300 text-xs font-bold animate-in fade-in slide-in-from-top-3 duration-200 pointer-events-none max-w-[92vw]">
             <RefreshCw className={`w-3.5 h-3.5 text-emerald-400 shrink-0 ${isResumingSync ? 'animate-spin' : ''}`} />
             <span className="truncate">{syncNotice}</span>
           </div>

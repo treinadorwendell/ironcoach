@@ -479,7 +479,7 @@ export const Header: React.FC<HeaderProps> = ({
       onPointerDown={handleHeaderInteractionStart}
       onFocusCapture={handleHeaderFocusCapture}
       onBlurCapture={handleHeaderBlurCapture}
-      className={`Header relative shrink-0 z-30 w-full bg-slate-950/95 backdrop-blur-md pt-[max(var(--sat),env(safe-area-inset-top,0px))] transition-colors duration-200 lg:border-b lg:border-slate-800 ${
+      className={`Header relative shrink-0 z-30 w-full bg-slate-950 lg:bg-slate-950/95 lg:backdrop-blur-md pt-[max(var(--sat),env(safe-area-inset-top,0px))] transition-colors duration-200 lg:border-b lg:border-slate-800 ${
         isCompactVisible
           ? 'border-b border-slate-800'
           : 'border-b border-transparent'
@@ -581,7 +581,7 @@ export const Header: React.FC<HeaderProps> = ({
         {/* Center/Right: Trainer Preview Switcher (hidden for locked Student login) + Cloud Sync/Offline/PWA */}
         <div className="flex items-center gap-1 min-[380px]:gap-1.5 sm:gap-2.5 shrink-0">
           {!isStudentAccountLocked && onChangeRole && (
-            <div className="flex items-center gap-0.5 sm:gap-1 bg-slate-900/95 border border-slate-800 p-0.5 sm:p-1 rounded-xl">
+            <div className="flex items-center gap-0.5 sm:gap-1 bg-slate-900 lg:bg-slate-900/95 border border-slate-800 p-0.5 sm:p-1 rounded-xl">
               <button
                 type="button"
                 onClick={() => onChangeRole('trainer')}
@@ -601,7 +601,7 @@ export const Header: React.FC<HeaderProps> = ({
                 type="button"
                 onClick={() => onChangeRole('student')}
                 title="Pré-visualizar Visão do Aluno (Treino, Dieta e Progresso)"
-                aria-label="Ver como Aluno"
+                aria-label="Aluno"
                 className={`flex items-center justify-center gap-1 px-1.5 min-[380px]:px-2 sm:px-2.5 py-1.5 min-h-[36px] rounded-lg text-[10px] sm:text-xs font-bold transition whitespace-nowrap cursor-pointer touch-manipulation ${
                   !isTrainer
                     ? 'bg-cyan-600 text-white'
@@ -609,8 +609,7 @@ export const Header: React.FC<HeaderProps> = ({
                 }`}
               >
                 <GraduationCap className="w-3.5 h-3.5 shrink-0" />
-                <span className="hidden min-[440px]:inline">Ver como Aluno</span>
-                <span className="hidden min-[355px]:inline min-[440px]:hidden">Aluno</span>
+                <span className="hidden min-[355px]:inline">Aluno</span>
               </button>
             </div>
           )}
@@ -626,7 +625,7 @@ export const Header: React.FC<HeaderProps> = ({
 
       {/* Seletor de aluno quando o treinador ativa o modo "Ver como Aluno" */}
       {!isTrainer && !isStudentAccountLocked && onSelectStudentId && clients.length > 0 && (
-        <div className="w-full border-t border-slate-800/80 bg-slate-900/90 pl-[max(0.75rem,var(--sal))] pr-[max(0.75rem,var(--sar))] sm:pl-[max(1.25rem,var(--sal))] sm:pr-[max(1.25rem,var(--sar))] lg:pl-[max(1.5rem,var(--sal))] lg:pr-[max(1.5rem,var(--sar))] py-1.5 flex items-center justify-between gap-2">
+        <div className="w-full border-t border-slate-800 bg-slate-900 lg:border-slate-800/80 lg:bg-slate-900/90 pl-[max(0.75rem,var(--sal))] pr-[max(0.75rem,var(--sar))] sm:pl-[max(1.25rem,var(--sal))] sm:pr-[max(1.25rem,var(--sar))] lg:pl-[max(1.5rem,var(--sal))] lg:pr-[max(1.5rem,var(--sar))] py-1.5 flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 text-[11px] font-bold text-cyan-300 shrink-0">
             <Users className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
             <span>Pré-visualizando:</span>

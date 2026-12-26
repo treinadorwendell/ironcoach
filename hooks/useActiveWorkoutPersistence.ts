@@ -121,9 +121,9 @@ export function useActiveWorkoutPersistence({
             storage.saveActiveSession(fresh, fresh.clientId, fresh.programId);
             lastProgramIdRef.current = activeWorkoutRef.current.id;
           } else {
-            // Restore the active session and recalculate real elapsed time if already started
+            // Restore the active session and recalculate real elapsed time only if actively running (not paused)
             let restoredSession = savedSession;
-            if (savedSession.isStarted && savedSession.startTime) {
+            if (savedSession.isStarted && !savedSession.isPaused && savedSession.startTime) {
               const startMs = Date.parse(savedSession.startTime);
               if (!isNaN(startMs)) {
                 const realElapsed = Math.max(

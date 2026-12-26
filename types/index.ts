@@ -344,6 +344,8 @@ export interface ActiveWorkoutSession {
   clientId: string;
   clientName: string;
   programName: string;
+  splitId?: string;
+  splitName?: string;
   startTime: string; // ISO
   elapsedSeconds: number;
   isPaused: boolean;
@@ -430,6 +432,8 @@ export interface ExerciseImprovementItem {
   muscleGroup?: MuscleGroup;
   hasPreviousHistory: boolean;
   previousDate?: string;
+  previousProgramName?: string;
+  previousSplitName?: string;
   previousMaxWeightKg: number;
   currentMaxWeightKg: number;
   weightDiffKg: number;
@@ -456,6 +460,8 @@ export interface WorkoutFeedbackReport {
   generatedAt: string;
   comparedWorkoutId?: string;
   comparedWorkoutDate?: string;
+  comparedProgramName?: string;
+  comparedSplitName?: string;
   previousTotalVolumeKg: number;
   currentTotalVolumeKg: number;
   totalVolumeDiffKg: number;

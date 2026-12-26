@@ -159,11 +159,15 @@ export const StudentSettingsModal: React.FC<StudentSettingsModalProps> = ({
             await updateTrainerPassword(cleanPassword);
           } catch (pwdErr: unknown) {
             const code = (pwdErr as { code?: string })?.code || '';
-            if (code !== 'auth/requires-recent-login') {
+            if (code === 'auth/requires-recent-login') {
+              setErrorMessage(
+                'Por segurança, saia da conta e entre novamente antes de alterar sua senha. Sua senha atual foi mantida.'
+              );
+            } else {
               setErrorMessage(getFirebaseAuthErrorMessage(pwdErr));
-              setIsSaving(false);
-              return;
             }
+            setIsSaving(false);
+            return;
           }
         }
       }

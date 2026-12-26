@@ -683,7 +683,7 @@ export default function WorkoutPeriodizationGeneratorModal({
                         onClick={() => handleSelectFrequency(freq)}
                         className={`min-h-[56px] px-3 py-2.5 rounded-xl border transition-all flex flex-col items-center justify-center ${
                           active
-                            ? 'bg-emerald-600/20 border-emerald-500 text-emerald-200 shadow-sm'
+                            ? 'bg-emerald-600/20 border-emerald-500 text-emerald-200'
                             : 'bg-slate-900 border-slate-800 text-slate-300 hover:border-slate-700'
                         }`}
                       >

@@ -848,47 +848,91 @@ export const storage = {
   getLastPerformedWeight(
     exerciseName: string,
     clientId?: string,
-    setIndex?: number
+    setIndex?: number,
+    programId?: string,
+    splitName?: string,
+    splitId?: string
   ): number | null {
     if (!exerciseName) return null;
     const cleanName = exerciseName.trim().toLowerCase();
+    const cleanSplit = splitName?.includes('•')
+      ? splitName.split('•').slice(1).join('•').trim().toLowerCase()
+      : splitName?.trim().toLowerCase();
+    const isGenericSplit = !cleanSplit || cleanSplit === 'treino realizado';
 
-    // 1. Prioridade: Buscar no histórico de treinos concluídos realizados pelo aluno
+    const getRecordTs = (rec: CompletedWorkoutRecord): number => {
+      if (rec.completedAt) {
+        const parsed = Date.parse(rec.completedAt);
+        if (!Number.isNaN(parsed)) return parsed;
+      }
+      if (rec.date && /^\d{2}\/\d{2}\/\d{4}$/.test(rec.date)) {
+        const [dd, mm, yyyy] = rec.date.split('/').map(Number);
+        const [hh, min] = (rec.time || '00:00').split(':').map((n) => Number(n) || 0);
+        return new Date(yyyy, mm - 1, dd, hh, min).getTime();
+      }
+      return 0;
+    };
+
+    const extractWeightFromRecord = (record: CompletedWorkoutRecord): number | null => {
+      const matchingEx = record.exercises?.find(
+        (e) => e.name?.trim().toLowerCase() === cleanName
+      );
+      if (!matchingEx || !matchingEx.sets || matchingEx.sets.length === 0) return null;
+
+      if (setIndex !== undefined && matchingEx.sets[setIndex]) {
+        const raw = Number(matchingEx.sets[setIndex].weightKg);
+        if (Number.isFinite(raw) && raw > 0) return raw;
+      }
+
+      const setsWithWeight = matchingEx.sets.filter((s) => {
+        const raw = Number(s.weightKg);
+        return Number.isFinite(raw) && raw > 0;
+      });
+      if (setsWithWeight.length > 0) {
+        if (setIndex !== undefined && setIndex < setsWithWeight.length) {
+          return Number(setsWithWeight[setIndex].weightKg) || null;
+        }
+        return Number(setsWithWeight[setsWithWeight.length - 1].weightKg) || null;
+      }
+      return null;
+    };
+
+    // 1. Prioridade: Buscar no histórico de treinos concluídos (mesma divisão/split -> mesmo programa -> qualquer treino)
     const completedList = this.getCompletedWorkouts(clientId);
     if (completedList && completedList.length > 0) {
-      // Ordenar do treino mais recente para o mais antigo (completedAt desc)
-      const sorted = [...completedList].sort((a, b) => {
-        const timeA = a.completedAt ? new Date(a.completedAt).getTime() : 0;
-        const timeB = b.completedAt ? new Date(b.completedAt).getTime() : 0;
-        return timeB - timeA;
-      });
+      const sorted = [...completedList].sort((a, b) => getRecordTs(b) - getRecordTs(a));
 
-      for (const record of sorted) {
-        const matchingEx = record.exercises?.find(
-          (e) => e.name?.trim().toLowerCase() === cleanName
-        );
-        if (matchingEx && matchingEx.sets && matchingEx.sets.length > 0) {
-          // Se houver um índice de série específico solicitado
-          if (
-            setIndex !== undefined &&
-            matchingEx.sets[setIndex] &&
-            typeof matchingEx.sets[setIndex].weightKg === 'number' &&
-            matchingEx.sets[setIndex].weightKg > 0
-          ) {
-            return matchingEx.sets[setIndex].weightKg;
-          }
-
-          // Se a série específica não tiver ou não foi solicitada, buscar série válida
-          const setsWithWeight = matchingEx.sets.filter(
-            (s) => typeof s.weightKg === 'number' && s.weightKg > 0
-          );
-          if (setsWithWeight.length > 0) {
-            if (setIndex !== undefined && setIndex < setsWithWeight.length) {
-              return setsWithWeight[setIndex].weightKg ?? null;
-            }
-            return setsWithWeight[setsWithWeight.length - 1].weightKg ?? null;
+      if (splitId) {
+        for (const record of sorted) {
+          if (record.splitId && record.splitId === splitId) {
+            const found = extractWeightFromRecord(record);
+            if (found != null) return found;
           }
         }
+      }
+
+      if (!isGenericSplit) {
+        for (const record of sorted) {
+          const recSplit = record.splitName?.trim().toLowerCase();
+          if (recSplit && recSplit === cleanSplit) {
+            const found = extractWeightFromRecord(record);
+            if (found != null) return found;
+          }
+        }
+      }
+
+      if (programId) {
+        for (const record of sorted) {
+          if (record.programId === programId) {
+            const found = extractWeightFromRecord(record);
+            if (found != null) return found;
+          }
+        }
+      }
+
+      for (const record of sorted) {
+        const found = extractWeightFromRecord(record);
+        if (found != null) return found;
       }
     }
 
@@ -907,7 +951,7 @@ export const storage = {
 
   /**
    * Retorna o número de repetições preenchidas no último treino concluído daquele treino/exercício para o aluno.
-   * Prioriza o último treino concluído do mesmo treino/divisão (programId / splitName), com fallback para qualquer
+   * Prioriza o último treino concluído do mesmo treino/divisão (splitId / splitName / programId), com fallback para qualquer
    * treino concluído do aluno, snapshots de exercícios concluídos e histórico geral do exercício.
    */
   getLastPerformedReps(
@@ -916,11 +960,28 @@ export const storage = {
     setIndex?: number,
     subSetIndex?: number,
     programId?: string,
-    splitName?: string
+    splitName?: string,
+    splitId?: string
   ): number | null {
     if (!exerciseName) return null;
     const cleanName = exerciseName.trim().toLowerCase();
-    const cleanSplit = splitName?.trim().toLowerCase();
+    const cleanSplit = splitName?.includes('•')
+      ? splitName.split('•').slice(1).join('•').trim().toLowerCase()
+      : splitName?.trim().toLowerCase();
+    const isGenericSplit = !cleanSplit || cleanSplit === 'treino realizado';
+
+    const getRecordTs = (rec: CompletedWorkoutRecord): number => {
+      if (rec.completedAt) {
+        const parsed = Date.parse(rec.completedAt);
+        if (!Number.isNaN(parsed)) return parsed;
+      }
+      if (rec.date && /^\d{2}\/\d{2}\/\d{4}$/.test(rec.date)) {
+        const [dd, mm, yyyy] = rec.date.split('/').map(Number);
+        const [hh, min] = (rec.time || '00:00').split(':').map((n) => Number(n) || 0);
+        return new Date(yyyy, mm - 1, dd, hh, min).getTime();
+      }
+      return 0;
+    };
 
     const extractRepsFromRecord = (record: CompletedWorkoutRecord): number | null => {
       const matchingEx = record.exercises?.find(
@@ -973,25 +1034,33 @@ export const storage = {
       return null;
     };
 
-    // 1. Prioridade máxima: Último treino concluído do aluno (priorizando o mesmo treino/split)
+    // 1. Prioridade máxima: Último treino concluído do aluno (mesmo splitId -> mesmo splitName -> mesmo programId -> qualquer treino)
     const completedList = this.getCompletedWorkouts(clientId);
     if (completedList && completedList.length > 0) {
-      const sorted = [...completedList].sort((a, b) => {
-        const timeA = a.completedAt ? new Date(a.completedAt).getTime() : 0;
-        const timeB = b.completedAt ? new Date(b.completedAt).getTime() : 0;
-        return timeB - timeA;
-      });
+      const sorted = [...completedList].sort((a, b) => getRecordTs(b) - getRecordTs(a));
 
-      if (programId || cleanSplit) {
+      if (splitId) {
         for (const record of sorted) {
-          const matchesSplit =
-            cleanSplit &&
-            (record.splitName?.trim().toLowerCase() === cleanSplit ||
-              record.programName?.trim().toLowerCase() === cleanSplit ||
-              cleanSplit.includes(record.splitName?.trim().toLowerCase() || '__none__'));
-          const matchesProgram = programId && record.programId === programId;
+          if (record.splitId && record.splitId === splitId) {
+            const found = extractRepsFromRecord(record);
+            if (found != null) return found;
+          }
+        }
+      }
 
-          if (matchesSplit || matchesProgram) {
+      if (!isGenericSplit) {
+        for (const record of sorted) {
+          const recSplit = record.splitName?.trim().toLowerCase();
+          if (recSplit && recSplit === cleanSplit) {
+            const found = extractRepsFromRecord(record);
+            if (found != null) return found;
+          }
+        }
+      }
+
+      if (programId) {
+        for (const record of sorted) {
+          if (record.programId === programId) {
             const found = extractRepsFromRecord(record);
             if (found != null) return found;
           }
@@ -1649,32 +1718,106 @@ export const storage = {
     report: WorkoutFeedbackReport | null;
     previousRecord?: CompletedWorkoutRecord;
   } {
+    const getRecordTs = (rec: CompletedWorkoutRecord): number => {
+      if (rec.completedAt) {
+        const parsed = Date.parse(rec.completedAt);
+        if (!Number.isNaN(parsed)) return parsed;
+      }
+      if (rec.date && /^\d{2}\/\d{2}\/\d{4}$/.test(rec.date)) {
+        const [dd, mm, yyyy] = rec.date.split('/').map(Number);
+        const [hh, min] = (rec.time || '00:00').split(':').map((n) => Number(n) || 0);
+        return new Date(yyyy, mm - 1, dd, hh, min).getTime();
+      }
+      return 0;
+    };
+
+    const toPositiveNumber = (val: unknown): number => {
+      const n = Number(val);
+      return Number.isFinite(n) && n > 0 ? n : 0;
+    };
+
+    const currentTs = getRecordTs(currentRecord);
     const allClientWorkouts = this.getCompletedWorkouts(currentRecord.clientId)
-      .filter((w) => w.id !== currentRecord.id)
-      .sort(
-        (a, b) =>
-          new Date(b.completedAt || 0).getTime() - new Date(a.completedAt || 0).getTime()
-      );
+      .filter((w) => {
+        if (w.id === currentRecord.id) return false;
+        const wTs = getRecordTs(w);
+        // Compara exclusivamente com treinos anteriores ao registro atual
+        if (currentTs > 0 && wTs > currentTs) return false;
+        return true;
+      })
+      .sort((a, b) => getRecordTs(b) - getRecordTs(a));
 
     if (allClientWorkouts.length === 0) {
       return { canGenerate: false, report: null };
     }
 
+    const currentSplitId = (currentRecord.splitId || '').trim();
+    const currentProgramId = (currentRecord.programId || '').trim();
     const currentSplitClean = (currentRecord.splitName || '').trim().toLowerCase();
+    const isGenericCurrentSplit =
+      !currentSplitClean || currentSplitClean === 'treino realizado';
     const currentExNames = new Set(
-      (currentRecord.exercises || []).map((e) => (e.name || '').trim().toLowerCase())
+      (currentRecord.exercises || [])
+        .map((e) => (e.name || '').trim().toLowerCase())
+        .filter(Boolean)
     );
 
-    // Prioriza treino anterior da mesma divisão/split ou que compartilhe exercícios
-    const matchingSplitRecord =
-      allClientWorkouts.find(
-        (w) => (w.splitName || '').trim().toLowerCase() === currentSplitClean
-      ) ||
-      allClientWorkouts.find((w) =>
-        (w.exercises || []).some((e) =>
-          currentExNames.has((e.name || '').trim().toLowerCase())
+    const countExerciseOverlap = (rec: CompletedWorkoutRecord): number => {
+      if (currentExNames.size === 0) return 0;
+      return (rec.exercises || []).reduce((count, e) => {
+        const clean = (e.name || '').trim().toLowerCase();
+        return clean && currentExNames.has(clean) ? count + 1 : count;
+      }, 0);
+    };
+
+    // Prioriza estritamente:
+    // 1. Mesmo splitId (preferindo mesmo programId)
+    // 2. Mesmo splitName (ignorando rótulo genérico "Treino Realizado", preferindo mesmo programId)
+    // 3. Treino anterior com maior quantidade de exercícios em comum
+    // 4. Treino anterior mais recente
+    const bySplitIdSameProgram = currentSplitId
+      ? allClientWorkouts.find(
+          (w) =>
+            w.splitId === currentSplitId &&
+            (!currentProgramId || w.programId === currentProgramId)
         )
-      ) ||
+      : undefined;
+
+    const bySplitId = currentSplitId
+      ? allClientWorkouts.find((w) => w.splitId === currentSplitId)
+      : undefined;
+
+    const bySplitNameSameProgram = !isGenericCurrentSplit
+      ? allClientWorkouts.find(
+          (w) =>
+            (w.splitName || '').trim().toLowerCase() === currentSplitClean &&
+            Boolean(currentProgramId) &&
+            w.programId === currentProgramId
+        )
+      : undefined;
+
+    const bySplitName = !isGenericCurrentSplit
+      ? allClientWorkouts.find(
+          (w) => (w.splitName || '').trim().toLowerCase() === currentSplitClean
+        )
+      : undefined;
+
+    let bestOverlapRecord: CompletedWorkoutRecord | undefined;
+    let bestOverlapCount = 0;
+    for (const candidate of allClientWorkouts) {
+      const overlap = countExerciseOverlap(candidate);
+      if (overlap > bestOverlapCount) {
+        bestOverlapCount = overlap;
+        bestOverlapRecord = candidate;
+      }
+    }
+
+    const matchingSplitRecord =
+      bySplitIdSameProgram ||
+      bySplitId ||
+      bySplitNameSameProgram ||
+      bySplitName ||
+      bestOverlapRecord ||
       allClientWorkouts[0];
 
     const extractExerciseStats = (ex: { sets?: any[] }) => {
@@ -1688,23 +1831,21 @@ export const storage = {
       const pseValues: number[] = [];
 
       targetSets.forEach((s) => {
-        const w = typeof s.weightKg === 'number' && s.weightKg > 0 ? s.weightKg : 0;
-        const r = typeof s.completedReps === 'number' && s.completedReps > 0 ? s.completedReps : 0;
+        const w = toPositiveNumber(s.weightKg);
+        const r = toPositiveNumber(s.completedReps);
         if (w > maxWeightKg) maxWeightKg = w;
         totalReps += r;
         volumeKg += w * r;
-        if (typeof s.pse === 'number') {
-          pseValues.push(s.pse);
+        const pseNum = Number(s.pse);
+        if (s.pse !== null && s.pse !== undefined && Number.isFinite(pseNum)) {
+          pseValues.push(pseNum);
         }
 
         if (Array.isArray(s.subSets)) {
           s.subSets.forEach((sub: any) => {
             if (sub.completed || activeSets.length === 0) {
-              const subW = typeof sub.weightKg === 'number' && sub.weightKg > 0 ? sub.weightKg : 0;
-              const subR =
-                typeof sub.completedReps === 'number' && sub.completedReps > 0
-                  ? sub.completedReps
-                  : 0;
+              const subW = toPositiveNumber(sub.weightKg);
+              const subR = toPositiveNumber(sub.completedReps);
               if (subW > maxWeightKg) maxWeightKg = subW;
               totalReps += subR;
               volumeKg += subW * subR;
@@ -1735,17 +1876,26 @@ export const storage = {
       const currStats = extractExerciseStats(currEx);
 
       // Busca o treino anterior mais recente que contenha este exercício específico
+      // Priorizando primeiro o treino de referência (mesmo split/programa) se o exercício estiver nele
       let prevWorkoutForEx: CompletedWorkoutRecord | undefined;
       let prevExRecord: any;
 
-      for (const prevW of allClientWorkouts) {
-        const found = (prevW.exercises || []).find(
-          (e) => (e.name || '').trim().toLowerCase() === cleanName
-        );
-        if (found) {
-          prevWorkoutForEx = prevW;
-          prevExRecord = found;
-          break;
+      const refEx = (matchingSplitRecord.exercises || []).find(
+        (e) => (e.name || '').trim().toLowerCase() === cleanName
+      );
+      if (refEx) {
+        prevWorkoutForEx = matchingSplitRecord;
+        prevExRecord = refEx;
+      } else {
+        for (const prevW of allClientWorkouts) {
+          const found = (prevW.exercises || []).find(
+            (e) => (e.name || '').trim().toLowerCase() === cleanName
+          );
+          if (found) {
+            prevWorkoutForEx = prevW;
+            prevExRecord = found;
+            break;
+          }
         }
       }
 
@@ -1876,6 +2026,8 @@ export const storage = {
         muscleGroup: currEx.muscleGroup,
         hasPreviousHistory: true,
         previousDate: prevWorkoutForEx?.date,
+        previousProgramName: prevWorkoutForEx?.programName,
+        previousSplitName: prevWorkoutForEx?.splitName,
         previousMaxWeightKg: prevStats.maxWeightKg,
         currentMaxWeightKg: currStats.maxWeightKg,
         weightDiffKg,
@@ -1905,12 +2057,18 @@ export const storage = {
       extractExerciseStats(e)
     );
 
-    const previousTotalVolumeKg =
-      matchingSplitRecord.totalVolumeKg ||
-      Number(prevGlobalStats.reduce((sum, s) => sum + s.volumeKg, 0).toFixed(1));
-    const currentTotalVolumeKg =
-      currentRecord.totalVolumeKg ||
-      Number(currGlobalStats.reduce((sum, s) => sum + s.volumeKg, 0).toFixed(1));
+    const previousTotalVolumeKg = Number(
+      (
+        toPositiveNumber(matchingSplitRecord.totalVolumeKg) ||
+        prevGlobalStats.reduce((sum, s) => sum + s.volumeKg, 0)
+      ).toFixed(1)
+    );
+    const currentTotalVolumeKg = Number(
+      (
+        toPositiveNumber(currentRecord.totalVolumeKg) ||
+        currGlobalStats.reduce((sum, s) => sum + s.volumeKg, 0)
+      ).toFixed(1)
+    );
 
     const totalVolumeDiffKg = Number(
       (currentTotalVolumeKg - previousTotalVolumeKg).toFixed(1)
@@ -1971,6 +2129,8 @@ export const storage = {
       generatedAt: new Date().toISOString(),
       comparedWorkoutId: matchingSplitRecord.id,
       comparedWorkoutDate: matchingSplitRecord.date,
+      comparedProgramName: matchingSplitRecord.programName,
+      comparedSplitName: matchingSplitRecord.splitName,
       previousTotalVolumeKg,
       currentTotalVolumeKg,
       totalVolumeDiffKg,
@@ -1997,15 +2157,28 @@ export const storage = {
   getPreWorkoutHistoryAnalysis(
     clientId: string,
     splitName?: string,
-    programName?: string
+    programName?: string,
+    splitId?: string
   ): {
     latestRecord: CompletedWorkoutRecord | null;
     recordsWithFeedbackOrGoal: CompletedWorkoutRecord[];
     allPreviousRecords: CompletedWorkoutRecord[];
   } {
+    const getRecordTs = (rec: CompletedWorkoutRecord): number => {
+      if (rec.completedAt) {
+        const parsed = Date.parse(rec.completedAt);
+        if (!Number.isNaN(parsed)) return parsed;
+      }
+      if (rec.date && /^\d{2}\/\d{2}\/\d{4}$/.test(rec.date)) {
+        const [dd, mm, yyyy] = rec.date.split('/').map(Number);
+        const [hh, min] = (rec.time || '00:00').split(':').map((n) => Number(n) || 0);
+        return new Date(yyyy, mm - 1, dd, hh, min).getTime();
+      }
+      return 0;
+    };
+
     const allClientRecords = this.getCompletedWorkouts(clientId).sort(
-      (a, b) =>
-        new Date(b.completedAt || 0).getTime() - new Date(a.completedAt || 0).getTime()
+      (a, b) => getRecordTs(b) - getRecordTs(a)
     );
 
     if (allClientRecords.length === 0) {
@@ -2016,18 +2189,45 @@ export const storage = {
       };
     }
 
-    const cleanSplit = (splitName || '').trim().toLowerCase();
+    const cleanSplitId = (splitId || '').trim();
+    const rawSplit = (splitName || '').trim();
+    const cleanSplit = rawSplit.includes('•')
+      ? rawSplit.split('•').slice(1).join('•').trim().toLowerCase()
+      : rawSplit.toLowerCase();
+    const isGenericSplit = !cleanSplit || cleanSplit === 'treino realizado';
     const cleanProg = (programName || '').trim().toLowerCase();
 
-    const matchingSplitRecords = cleanSplit
-      ? allClientRecords.filter((r) => {
-          const rSplit = (r.splitName || '').trim().toLowerCase();
-          return rSplit === cleanSplit || (cleanProg && cleanSplit.includes(rSplit));
-        })
+    const bySplitId = cleanSplitId
+      ? allClientRecords.filter((r) => r.splitId && r.splitId === cleanSplitId)
       : [];
 
+    const bySplitName =
+      bySplitId.length === 0 && !isGenericSplit
+        ? allClientRecords.filter((r) => {
+            const rSplit = (r.splitName || '').trim().toLowerCase();
+            if (rSplit !== cleanSplit) return false;
+            if (cleanProg && r.programName) {
+              return r.programName.trim().toLowerCase() === cleanProg;
+            }
+            return true;
+          })
+        : [];
+
+    const bySplitNameAnyProg =
+      bySplitId.length === 0 && bySplitName.length === 0 && !isGenericSplit
+        ? allClientRecords.filter(
+            (r) => (r.splitName || '').trim().toLowerCase() === cleanSplit
+          )
+        : [];
+
     const prioritizedList =
-      matchingSplitRecords.length > 0 ? matchingSplitRecords : allClientRecords;
+      bySplitId.length > 0
+        ? bySplitId
+        : bySplitName.length > 0
+        ? bySplitName
+        : bySplitNameAnyProg.length > 0
+        ? bySplitNameAnyProg
+        : allClientRecords;
 
     const latestRecord = prioritizedList[0] || allClientRecords[0] || null;
     const recordsWithFeedbackOrGoal = allClientRecords.filter(
@@ -2054,6 +2254,21 @@ export const storage = {
       );
     }
     return updated;
+  },
+
+  deleteCompletedWorkoutsByClient(clientId: string): string[] {
+    const list = this.getCompletedWorkouts();
+    const removedIds = list
+      .filter((w) => w.clientId === clientId)
+      .map((w) => w.id);
+    if (removedIds.length > 0 && typeof window !== 'undefined') {
+      const updated = list.filter((w) => w.clientId !== clientId);
+      safeSetItem(
+        STORAGE_KEYS.COMPLETED_WORKOUTS,
+        JSON.stringify(updated)
+      );
+    }
+    return removedIds;
   },
 
   saveExerciseComment(clientId: string, exerciseName: string, commentText: string) {

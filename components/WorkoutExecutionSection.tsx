@@ -267,7 +267,7 @@ const ExecutionIconButtonWithTooltip: React.FC<ExecutionIconButtonWithTooltipPro
             transition={{ duration: 0.15, ease: 'easeOut' }}
             className={`absolute top-full mt-2 ${alignClass} z-50 pointer-events-none whitespace-nowrap`}
           >
-            <div className="relative bg-slate-950/95 text-slate-100 text-xs font-semibold px-3 py-1.5 rounded-xl  border border-slate-800   backdrop-blur-md flex items-center gap-1.5">
+            <div className="relative bg-slate-950 lg:bg-slate-950/95 text-slate-100 text-xs font-semibold px-3 py-1.5 rounded-xl border border-slate-800 lg:backdrop-blur-md flex items-center gap-1.5">
               <div
                 className={`absolute -top-1 w-2 h-2 bg-slate-950 border-t border-l border-slate-800 rotate-45 ${
                   tooltipAlign === 'right'
@@ -318,16 +318,27 @@ export const WorkoutExecutionSection: React.FC<WorkoutExecutionSectionProps> = (
       const displayName = targetSplit
         ? targetSplit.name
         : prog.name;
+      const fullProgramDisplay = targetSplit
+        ? `${prog.name} • ${targetSplit.name}`
+        : prog.name;
 
       const exercisesState: ExecutionExerciseState[] = exercisesToUse.map((ex) => {
-        const lastRecordedWeight = storage.getLastPerformedWeight(ex.name, prog.clientId);
+        const lastRecordedWeight = storage.getLastPerformedWeight(
+          ex.name,
+          prog.clientId,
+          undefined,
+          prog.id,
+          displayName,
+          targetSplit?.id
+        );
         const lastRecordedReps = storage.getLastPerformedReps(
           ex.name,
           prog.clientId,
           undefined,
           undefined,
           prog.id,
-          displayName
+          displayName,
+          targetSplit?.id
         );
 
         const setsCount =
@@ -337,7 +348,14 @@ export const WorkoutExecutionSection: React.FC<WorkoutExecutionSectionProps> = (
           const setDetail = ex.setDetails?.[idx];
           const activeRepZone = setDetail?.repZone || ex.repZone || '10';
           const parsedReps = parseInt(activeRepZone.split('-')[0], 10) || 10;
-          const setHistoryWeight = storage.getLastPerformedWeight(ex.name, prog.clientId, idx);
+          const setHistoryWeight = storage.getLastPerformedWeight(
+            ex.name,
+            prog.clientId,
+            idx,
+            prog.id,
+            displayName,
+            targetSplit?.id
+          );
           const setWeight = setHistoryWeight ?? lastRecordedWeight ?? null;
           const setHistoryReps = storage.getLastPerformedReps(
             ex.name,
@@ -345,7 +363,8 @@ export const WorkoutExecutionSection: React.FC<WorkoutExecutionSectionProps> = (
             idx,
             undefined,
             prog.id,
-            displayName
+            displayName,
+            targetSplit?.id
           );
           const initialCompletedReps = setHistoryReps ?? lastRecordedReps ?? parsedReps;
           const setMethod =
@@ -361,7 +380,8 @@ export const WorkoutExecutionSection: React.FC<WorkoutExecutionSectionProps> = (
               idx,
               subIdx,
               prog.id,
-              displayName
+              displayName,
+              targetSplit?.id
             );
             return {
               id: sub.id || `subset-${idx}-${subIdx}`,
@@ -426,7 +446,9 @@ export const WorkoutExecutionSection: React.FC<WorkoutExecutionSectionProps> = (
         programId: prog.id,
         clientId: prog.clientId,
         clientName,
-        programName: displayName,
+        programName: fullProgramDisplay,
+        splitId: targetSplit?.id,
+        splitName: displayName,
         startTime: new Date().toISOString(),
         elapsedSeconds: 0,
         isPaused: false,
@@ -607,6 +629,7 @@ export const WorkoutExecutionSection: React.FC<WorkoutExecutionSectionProps> = (
     trainerNotes?: string;
     clientId: string;
     clientName: string;
+    programName?: string;
     workoutName: string;
     dateFormatted: string;
     dateIso: string;
@@ -615,6 +638,7 @@ export const WorkoutExecutionSection: React.FC<WorkoutExecutionSectionProps> = (
     canGenerateReport: boolean;
     feedbackReport: WorkoutFeedbackReport | null;
     previousRecordDate?: string;
+    previousRecordName?: string;
   } | null>(null);
   const [registerInAgendaConfirmed, setRegisterInAgendaConfirmed] = useState<boolean>(true);
   const [isReportViewOpen, setIsReportViewOpen] = useState<boolean>(false);
@@ -622,6 +646,7 @@ export const WorkoutExecutionSection: React.FC<WorkoutExecutionSectionProps> = (
   const [preWorkoutHistoryModal, setPreWorkoutHistoryModal] = useState<{
     isOpen: boolean;
     clientId: string;
+    splitId?: string;
     splitName?: string;
     programName?: string;
     selectedRecordId?: string;
@@ -659,11 +684,18 @@ export const WorkoutExecutionSection: React.FC<WorkoutExecutionSectionProps> = (
   // Sincroniza automaticamente a última repetição do último treino concluído caso a sessão atual ainda não tenha iniciado
   const sessionProgramId = session?.programId;
   const sessionProgramName = session?.programName;
+  const sessionSplitId = session?.splitId;
+  const sessionSplitName = session?.splitName;
   const sessionClientId = session?.clientId;
   const sessionIsStarted = session?.isStarted;
 
   useEffect(() => {
     if (!session || sessionIsStarted) return;
+    const resolvedSplitForSync =
+      sessionSplitName ||
+      (sessionProgramName?.includes('•')
+        ? sessionProgramName.split('•').slice(1).join('•').trim()
+        : sessionProgramName);
     let hasChanges = false;
     const syncedExercises = session.exercises.map((ex) => {
       let exChanged = false;
@@ -675,7 +707,8 @@ export const WorkoutExecutionSection: React.FC<WorkoutExecutionSectionProps> = (
           sIdx,
           undefined,
           sessionProgramId,
-          sessionProgramName
+          resolvedSplitForSync,
+          sessionSplitId
         );
         let updatedSet = s;
         if (lastReps != null && s.completedReps === s.targetReps && s.completedReps !== lastReps) {
@@ -692,7 +725,8 @@ export const WorkoutExecutionSection: React.FC<WorkoutExecutionSectionProps> = (
               sIdx,
               subIdx,
               sessionProgramId,
-              sessionProgramName
+              resolvedSplitForSync,
+              sessionSplitId
             );
             if (
               lastSubReps != null &&
@@ -723,7 +757,16 @@ export const WorkoutExecutionSection: React.FC<WorkoutExecutionSectionProps> = (
       setSession(nextSession);
       storage.saveActiveSession(nextSession);
     }
-  }, [session, sessionIsStarted, sessionClientId, sessionProgramId, sessionProgramName, setSession]);
+  }, [
+    session,
+    sessionIsStarted,
+    sessionClientId,
+    sessionProgramId,
+    sessionProgramName,
+    sessionSplitId,
+    sessionSplitName,
+    setSession,
+  ]);
 
   const requireWorkoutStarted = useCallback((): boolean => {
     if (!session || !session.isStarted) {
@@ -950,18 +993,38 @@ export const WorkoutExecutionSection: React.FC<WorkoutExecutionSectionProps> = (
     const newIsUsingSubstitute = !currentEx.isUsingSubstitute;
 
     // Apaga os registros contidos da execução atual e carrega o histórico exclusivo do novo exercício
-    const lastRecordedWeight = storage.getLastPerformedWeight(newExerciseName, session.clientId);
+    const currentSplitForLookup =
+      session.splitName ||
+      (session.programName?.includes('•')
+        ? session.programName.split('•').slice(1).join('•').trim()
+        : session.programName);
+    const lastRecordedWeight = storage.getLastPerformedWeight(
+      newExerciseName,
+      session.clientId,
+      undefined,
+      session.programId,
+      currentSplitForLookup,
+      session.splitId
+    );
     const lastRecordedReps = storage.getLastPerformedReps(
       newExerciseName,
       session.clientId,
       undefined,
       undefined,
       session.programId,
-      session.programName
+      currentSplitForLookup,
+      session.splitId
     );
 
     const resetSets: ExecutionSet[] = currentEx.sets.map((s, idx) => {
-      const setHistoryWeight = storage.getLastPerformedWeight(newExerciseName, session.clientId, idx);
+      const setHistoryWeight = storage.getLastPerformedWeight(
+        newExerciseName,
+        session.clientId,
+        idx,
+        session.programId,
+        currentSplitForLookup,
+        session.splitId
+      );
       const setWeight = setHistoryWeight ?? lastRecordedWeight ?? null;
       const setHistoryReps = storage.getLastPerformedReps(
         newExerciseName,
@@ -969,7 +1032,8 @@ export const WorkoutExecutionSection: React.FC<WorkoutExecutionSectionProps> = (
         idx,
         undefined,
         session.programId,
-        session.programName
+        currentSplitForLookup,
+        session.splitId
       );
       const setReps = setHistoryReps ?? lastRecordedReps ?? s.targetReps;
 
@@ -980,7 +1044,8 @@ export const WorkoutExecutionSection: React.FC<WorkoutExecutionSectionProps> = (
           idx,
           subIdx,
           session.programId,
-          session.programName
+          currentSplitForLookup,
+          session.splitId
         );
         return {
           ...sub,
@@ -1664,17 +1729,72 @@ export const WorkoutExecutionSection: React.FC<WorkoutExecutionSectionProps> = (
       now.getMinutes()
     ).padStart(2, '0')}`;
 
-    let cleanProgramName = session.programName || 'Programa de Treino';
-    let splitName = 'Treino Realizado';
+    const roundedTotalVolumeKg = Number(totalVolumeKg.toFixed(1));
+    const rawSessionName = (session.programName || '').trim();
+    const parsedFromSession = rawSessionName.includes('•')
+      ? rawSessionName.split('•')
+      : null;
+    const rawProgramPart = parsedFromSession ? parsedFromSession[0].trim() : rawSessionName;
+    const rawSplitPart = parsedFromSession
+      ? parsedFromSession.slice(1).join('•').trim()
+      : '';
 
-    if (session.programName.includes('•')) {
-      const parts = session.programName.split('•');
-      cleanProgramName = parts[0].trim();
-      splitName = parts[1].trim();
-    } else if (activeWorkout?.splits && activeWorkout.splits.length > 0) {
-      splitName = activeWorkout.splits[0].name;
-      cleanProgramName = activeWorkout.name;
+    let cleanProgramName = rawProgramPart || 'Programa de Treino';
+    let splitName = (session.splitName || rawSplitPart || '').trim();
+    let resolvedSplitId = session.splitId;
+
+    const matchedProg =
+      workouts.find((w) => w.id === session.programId) ||
+      (activeWorkout?.id === session.programId ? activeWorkout : undefined);
+
+    if (matchedProg) {
+      if (matchedProg.splits && matchedProg.splits.length > 0) {
+        const candidates = [splitName, rawSplitPart, rawSessionName]
+          .map((c) => c.trim().toLowerCase())
+          .filter((c) => c && c !== 'treino realizado');
+
+        const matchedSplit =
+          (resolvedSplitId
+            ? matchedProg.splits.find((sp) => sp.id === resolvedSplitId)
+            : undefined) ||
+          matchedProg.splits.find((sp) =>
+            candidates.includes(sp.name.trim().toLowerCase())
+          ) ||
+          (matchedProg.splits.length === 1 && !splitName
+            ? matchedProg.splits[0]
+            : undefined);
+
+        if (matchedSplit) {
+          resolvedSplitId = matchedSplit.id;
+          splitName = matchedSplit.name.trim();
+          cleanProgramName = matchedProg.name.trim();
+        } else if (
+          matchedProg.name &&
+          rawSessionName.toLowerCase() !== matchedProg.name.trim().toLowerCase() &&
+          !splitName
+        ) {
+          splitName = rawSessionName;
+          cleanProgramName = matchedProg.name.trim();
+        } else if (matchedProg.name && !parsedFromSession) {
+          cleanProgramName = matchedProg.name.trim();
+        }
+      } else if (matchedProg.name) {
+        cleanProgramName = matchedProg.name.trim();
+      }
     }
+
+    if (!splitName) {
+      splitName = 'Treino Realizado';
+    }
+
+    const formatRecordLabel = (prog?: string, split?: string) => {
+      const p = (prog || '').trim();
+      const s = (split || '').trim();
+      if (p && s && s.toLowerCase() !== 'treino realizado' && p.toLowerCase() !== s.toLowerCase()) {
+        return `${p} • ${s}`;
+      }
+      return s || p || 'Treino Anterior';
+    };
 
     const completedExercises: CompletedExerciseRecord[] = consolidatedExercises.map((ex) => ({
       exerciseId: ex.exerciseId,
@@ -1707,13 +1827,14 @@ export const WorkoutExecutionSection: React.FC<WorkoutExecutionSectionProps> = (
       clientName: session.clientName,
       programId: session.programId,
       programName: cleanProgramName,
+      splitId: resolvedSplitId,
       splitName: splitName,
       date: dateFormatted,
       time: timeFormatted,
       completedAt: now.toISOString(),
       durationSeconds: finalElapsedSeconds,
       durationFormatted: durationStr,
-      totalVolumeKg,
+      totalVolumeKg: roundedTotalVolumeKg,
       exercises: completedExercises,
       trainerNotes: session.trainerNotes || '',
     };
@@ -1726,13 +1847,14 @@ export const WorkoutExecutionSection: React.FC<WorkoutExecutionSectionProps> = (
     const dateIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
 
     setWorkoutSummary({
-      totalVolumeKg,
+      totalVolumeKg: roundedTotalVolumeKg,
       completedSets: completedSetsCount,
       totalSets: totalSetsCount,
       durationStr,
       trainerNotes: session.trainerNotes || '',
       clientId: session.clientId,
       clientName: session.clientName,
+      programName: cleanProgramName,
       workoutName: splitName || cleanProgramName,
       dateFormatted,
       dateIso,
@@ -1741,6 +1863,12 @@ export const WorkoutExecutionSection: React.FC<WorkoutExecutionSectionProps> = (
       canGenerateReport: feedbackAnalysis.canGenerate,
       feedbackReport: feedbackAnalysis.report,
       previousRecordDate: feedbackAnalysis.previousRecord?.date,
+      previousRecordName: feedbackAnalysis.previousRecord
+        ? formatRecordLabel(
+            feedbackAnalysis.previousRecord.programName,
+            feedbackAnalysis.previousRecord.splitName
+          )
+        : undefined,
     });
     setRegisterInAgendaConfirmed(true);
     setIsReportViewOpen(false);
@@ -2360,7 +2488,7 @@ export const WorkoutExecutionSection: React.FC<WorkoutExecutionSectionProps> = (
                 className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-xs flex items-center gap-2 border border-slate-700 active:scale-95 transition cursor-pointer"
               >
                 <ArrowLeft className="w-4 h-4 text-emerald-400" />
-                <span>Voltar aos Programas</span>
+                <span>Programas</span>
               </button>
 
               <div className="text-right min-w-0">
@@ -2494,7 +2622,8 @@ export const WorkoutExecutionSection: React.FC<WorkoutExecutionSectionProps> = (
                           const preAnalysis = storage.getPreWorkoutHistoryAnalysis(
                             selectedClientId,
                             split.name,
-                            selectedProgram.name
+                            selectedProgram.name,
+                            split.id
                           );
                           const latest = preAnalysis.latestRecord;
                           if (!latest) return null;
@@ -2514,6 +2643,7 @@ export const WorkoutExecutionSection: React.FC<WorkoutExecutionSectionProps> = (
                                 setPreWorkoutHistoryModal({
                                   isOpen: true,
                                   clientId: selectedClientId,
+                                  splitId: split.id,
                                   splitName: split.name,
                                   programName: selectedProgram.name,
                                   selectedRecordId: latest.id,
@@ -2737,9 +2867,11 @@ export const WorkoutExecutionSection: React.FC<WorkoutExecutionSectionProps> = (
           {/* PAINEL DE ANÁLISE PRÉ-TREINO: PRÓXIMA META E RELATÓRIO DE EVOLUÇÃO ANTERIOR (ANTES DE INICIAR) */}
           {(() => {
             if (isStudentView) return null;
-            const splitPart = session.programName.includes('•')
-              ? session.programName.split('•')[1].trim()
-              : session.programName;
+            const splitPart =
+              session.splitName ||
+              (session.programName.includes('•')
+                ? session.programName.split('•').slice(1).join('•').trim()
+                : session.programName);
             const progPart = session.programName.includes('•')
               ? session.programName.split('•')[0].trim()
               : session.programName;
@@ -2747,7 +2879,8 @@ export const WorkoutExecutionSection: React.FC<WorkoutExecutionSectionProps> = (
             const preAnalysis = storage.getPreWorkoutHistoryAnalysis(
               session.clientId,
               splitPart,
-              progPart
+              progPart,
+              session.splitId
             );
             const latestRecord = preAnalysis.latestRecord;
             if (!latestRecord) return null;
@@ -2788,6 +2921,7 @@ export const WorkoutExecutionSection: React.FC<WorkoutExecutionSectionProps> = (
                       setPreWorkoutHistoryModal({
                         isOpen: true,
                         clientId: session.clientId,
+                        splitId: session.splitId,
                         splitName: splitPart,
                         programName: progPart,
                         selectedRecordId: latestRecord.id,
@@ -3798,6 +3932,14 @@ export const WorkoutExecutionSection: React.FC<WorkoutExecutionSectionProps> = (
                   </strong>
                   !
                 </p>
+                <p className="text-[11px] font-bold text-cyan-300">
+                  {workoutSummary.programName &&
+                  workoutSummary.workoutName &&
+                  workoutSummary.programName.trim().toLowerCase() !==
+                    workoutSummary.workoutName.trim().toLowerCase()
+                    ? `${workoutSummary.programName} • ${workoutSummary.workoutName}`
+                    : workoutSummary.workoutName || workoutSummary.programName}
+                </p>
               </div>
             </div>
 
@@ -3857,11 +3999,13 @@ export const WorkoutExecutionSection: React.FC<WorkoutExecutionSectionProps> = (
                         Feedback &amp; Relatório de Evolução Disponível
                       </h4>
                       <p className="text-[11px] text-slate-300 leading-relaxed">
-                        Comparativo pronto em relação ao treino anterior (
+                        Comparativo pronto em relação ao treino anterior{' '}
                         <strong className="text-cyan-300">
-                          {workoutSummary.previousRecordDate || 'Histórico'}
+                          {workoutSummary.previousRecordName
+                            ? `${workoutSummary.previousRecordName} (${workoutSummary.previousRecordDate || 'Histórico'})`
+                            : workoutSummary.previousRecordDate || 'Histórico'}
                         </strong>
-                        ): verifique ganhos de carga (%), repetições, volume e relação PSE × Carga.
+                        : verifique ganhos de carga (%), repetições, volume e relação PSE × Carga.
                       </p>
                     </div>
                   </div>
@@ -3888,9 +4032,21 @@ export const WorkoutExecutionSection: React.FC<WorkoutExecutionSectionProps> = (
                           Relatório Comparativo de Evolução
                         </h4>
                         <span className="text-[10px] text-slate-400 block">
-                          Comparado com o treino de{' '}
+                          Comparado com{' '}
                           <strong className="text-cyan-300">
-                            {workoutSummary.feedbackReport.comparedWorkoutDate || 'sessão anterior'}
+                            {(() => {
+                              const cp = workoutSummary.feedbackReport.comparedProgramName?.trim();
+                              const cs = workoutSummary.feedbackReport.comparedSplitName?.trim();
+                              const cLabel =
+                                cp && cs && cp.toLowerCase() !== cs.toLowerCase()
+                                  ? `${cp} • ${cs}`
+                                  : cs || cp || workoutSummary.previousRecordName || 'sessão anterior';
+                              return `${cLabel}${
+                                workoutSummary.feedbackReport.comparedWorkoutDate
+                                  ? ` (${workoutSummary.feedbackReport.comparedWorkoutDate})`
+                                  : ''
+                              }`;
+                            })()}
                           </strong>
                         </span>
                       </div>
@@ -4001,6 +4157,13 @@ export const WorkoutExecutionSection: React.FC<WorkoutExecutionSectionProps> = (
                             {item.previousDate && (
                               <span className="text-[10px] text-slate-400">
                                 Último registro: {item.previousDate}
+                                {item.previousSplitName &&
+                                item.previousSplitName.trim().toLowerCase() !==
+                                  (workoutSummary.feedbackReport?.comparedSplitName || '')
+                                    .trim()
+                                    .toLowerCase()
+                                  ? ` • ${item.previousSplitName}`
+                                  : ''}
                               </span>
                             )}
                           </div>
@@ -4234,7 +4397,8 @@ export const WorkoutExecutionSection: React.FC<WorkoutExecutionSectionProps> = (
               const analysis = storage.getPreWorkoutHistoryAnalysis(
                 preWorkoutHistoryModal.clientId,
                 preWorkoutHistoryModal.splitName,
-                preWorkoutHistoryModal.programName
+                preWorkoutHistoryModal.programName,
+                preWorkoutHistoryModal.splitId
               );
               const records = analysis.allPreviousRecords;
               const activeRecord =
@@ -4244,6 +4408,29 @@ export const WorkoutExecutionSection: React.FC<WorkoutExecutionSectionProps> = (
               const computedOrSavedReport =
                 activeRecord?.feedbackReport ||
                 (activeRecord ? storage.generateWorkoutFeedbackReport(activeRecord).report : null);
+
+              const comparedRecordFallback = computedOrSavedReport?.comparedWorkoutId
+                ? storage
+                    .getCompletedWorkouts()
+                    .find((r) => r.id === computedOrSavedReport.comparedWorkoutId)
+                : undefined;
+              const comparedProgLabel = (
+                computedOrSavedReport?.comparedProgramName ||
+                comparedRecordFallback?.programName ||
+                ''
+              ).trim();
+              const comparedSplitLabel = (
+                computedOrSavedReport?.comparedSplitName ||
+                comparedRecordFallback?.splitName ||
+                ''
+              ).trim();
+              const comparedFullLabel =
+                comparedProgLabel &&
+                comparedSplitLabel &&
+                comparedProgLabel.toLowerCase() !== comparedSplitLabel.toLowerCase() &&
+                comparedSplitLabel.toLowerCase() !== 'treino realizado'
+                  ? `${comparedProgLabel} • ${comparedSplitLabel}`
+                  : comparedSplitLabel || comparedProgLabel || 'sessão anterior';
 
               const goalText =
                 activeRecord?.nextWorkoutGoal ||
@@ -4312,7 +4499,16 @@ export const WorkoutExecutionSection: React.FC<WorkoutExecutionSectionProps> = (
                                 }`}
                               >
                                 <span>{rec.date}</span>
-                                <span className="text-[10px] opacity-80">• {rec.splitName}</span>
+                                <span className="text-[10px] opacity-80">
+                                  •{' '}
+                                  {rec.programName &&
+                                  rec.splitName &&
+                                  rec.programName.trim().toLowerCase() !==
+                                    rec.splitName.trim().toLowerCase() &&
+                                  rec.splitName.trim().toLowerCase() !== 'treino realizado'
+                                    ? `${rec.programName} (${rec.splitName})`
+                                    : rec.splitName || rec.programName}
+                                </span>
                                 {hasGoal && (
                                   <Target
                                     className={`w-3 h-3 ${
@@ -4353,6 +4549,15 @@ export const WorkoutExecutionSection: React.FC<WorkoutExecutionSectionProps> = (
                           {/* Relatório de Evolução daquela Sessão */}
                           {computedOrSavedReport ? (
                             <div className="space-y-3">
+                              <div className="px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-[11px] text-slate-300">
+                                Comparado com:{' '}
+                                <strong className="text-cyan-300">
+                                  {comparedFullLabel}
+                                  {computedOrSavedReport.comparedWorkoutDate
+                                    ? ` (${computedOrSavedReport.comparedWorkoutDate})`
+                                    : ''}
+                                </strong>
+                              </div>
                               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                                 <div className="p-2.5 rounded-xl bg-slate-950 border border-slate-800">
                                   <span className="text-[10px] text-slate-400 uppercase font-bold block">
@@ -4411,11 +4616,23 @@ export const WorkoutExecutionSection: React.FC<WorkoutExecutionSectionProps> = (
                                     className="p-3 rounded-xl bg-slate-950 border border-slate-800 space-y-1.5"
                                   >
                                     <div className="flex items-center justify-between gap-2">
-                                      <span className="text-xs font-black text-white">
-                                        {item.exerciseName}
-                                      </span>
+                                      <div className="min-w-0">
+                                        <span className="text-xs font-black text-white block truncate">
+                                          {item.exerciseName}
+                                        </span>
+                                        {item.previousDate && (
+                                          <span className="text-[10px] text-slate-400 block">
+                                            Último registro: {item.previousDate}
+                                            {item.previousSplitName &&
+                                            item.previousSplitName.trim().toLowerCase() !==
+                                              comparedSplitLabel.toLowerCase()
+                                              ? ` • ${item.previousSplitName}`
+                                              : ''}
+                                          </span>
+                                        )}
+                                      </div>
                                       <span
-                                        className={`text-[11px] font-black ${
+                                        className={`text-[11px] font-black shrink-0 ${
                                           item.weightDiffPercent > 0
                                             ? 'text-emerald-400'
                                             : 'text-slate-300'
@@ -4517,7 +4734,11 @@ export const WorkoutExecutionSection: React.FC<WorkoutExecutionSectionProps> = (
             repsModalConfig.setIndex,
             repsModalConfig.subSetIndex,
             session.programId,
-            session.programName
+            session.splitName ||
+              (session.programName?.includes('•')
+                ? session.programName.split('•').slice(1).join('•').trim()
+                : session.programName),
+            session.splitId
           );
 
           return (
@@ -4552,7 +4773,13 @@ export const WorkoutExecutionSection: React.FC<WorkoutExecutionSectionProps> = (
           const lastWorkoutWeight = storage.getLastPerformedWeight(
             targetEx.exerciseName,
             session.clientId,
-            weightModalConfig.setIndex
+            weightModalConfig.setIndex,
+            session.programId,
+            session.splitName ||
+              (session.programName?.includes('•')
+                ? session.programName.split('•').slice(1).join('•').trim()
+                : session.programName),
+            session.splitId
           );
 
           return (
@@ -4641,7 +4868,7 @@ export const WorkoutExecutionSection: React.FC<WorkoutExecutionSectionProps> = (
 
       {/* Toast Feedback ao clicar em Concluir e Recolher */}
       {exerciseFinishedToast && (
-        <div className="fixed bottom-[calc(5rem+var(--sab))] sm:bottom-[calc(5.25rem+var(--sab))] left-1/2 -translate-x-1/2 z-50 bg-emerald-950/95 border border-slate-800 text-emerald-200 px-4 py-3 rounded-2xl  backdrop-blur-md flex items-center gap-2.5 text-xs font-bold animate-in fade-in slide-in-from-bottom-4 duration-200 max-w-[92vw]">
+        <div className="fixed bottom-[calc(5rem+var(--sab))] sm:bottom-[calc(5.25rem+var(--sab))] left-1/2 -translate-x-1/2 z-50 bg-emerald-950 lg:bg-emerald-950/95 border border-slate-800 text-emerald-200 px-4 py-3 rounded-2xl lg:backdrop-blur-md flex items-center gap-2.5 text-xs font-bold animate-in fade-in slide-in-from-bottom-4 duration-200 max-w-[92vw]">
           <div className="w-6 h-6 rounded-lg bg-emerald-500/20 text-emerald-400 flex items-center justify-center shrink-0 border border-slate-800">
             <Check className="w-3.5 h-3.5 stroke-[3]" />
           </div>

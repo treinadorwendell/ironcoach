@@ -170,7 +170,7 @@ export const AgendaReportModal: React.FC<AgendaReportModalProps> = ({
     const [y, m, d] = event.date.split('-');
     const formattedDate = `${d}/${m}/${y}`;
 
-    const matchingWorkout = completedWorkouts.find((w) => {
+    const matchingWorkouts = completedWorkouts.filter((w) => {
       if (w.clientId !== event.clientId) return false;
       if (w.date === formattedDate) return true;
       if (w.completedAt) {
@@ -180,11 +180,33 @@ export const AgendaReportModal: React.FC<AgendaReportModalProps> = ({
       return false;
     });
 
+    const normalizedEventTitle = (event.title || '').trim().toLowerCase();
+    const matchingWorkout =
+      (normalizedEventTitle
+        ? matchingWorkouts.find((w) => {
+            const s = (w.splitName || '').trim().toLowerCase();
+            const p = (w.programName || '').trim().toLowerCase();
+            return (
+              (s && (normalizedEventTitle === s || normalizedEventTitle.includes(s) || s.includes(normalizedEventTitle))) ||
+              (p && (normalizedEventTitle === p || normalizedEventTitle.includes(p)))
+            );
+          })
+        : undefined) || matchingWorkouts[0];
+
     if (matchingWorkout) {
       const exCount = matchingWorkout.exercises?.length || 0;
       const totalSets = matchingWorkout.exercises?.reduce((acc, ex) => acc + (ex.sets?.length || 0), 0) || 0;
+      const prog = (matchingWorkout.programName || '').trim();
+      const split = (matchingWorkout.splitName || '').trim();
+      const title =
+        prog &&
+        split &&
+        prog.toLowerCase() !== split.toLowerCase() &&
+        split.toLowerCase() !== 'treino realizado'
+          ? `${prog} • ${split}`
+          : split || prog || event.title;
       return {
-        title: matchingWorkout.splitName || matchingWorkout.programName || event.title,
+        title,
         duration: matchingWorkout.durationFormatted,
         volumeKg: matchingWorkout.totalVolumeKg,
         summary: `${exCount} exercícios • ${totalSets} séries cumpridas`,

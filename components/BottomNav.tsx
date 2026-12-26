@@ -67,14 +67,14 @@ export const BottomNav: React.FC<BottomNavProps> = ({
   }[] = [
     {
       id: 'meu-treino',
-      label: 'Meu Treino',
+      label: 'Treino',
       icon: Dumbbell,
       accentColor: 'text-emerald-400',
       badge: hasActiveSession ? 'AO VIVO' : undefined,
     },
     {
       id: 'minha-dieta',
-      label: 'Minha Dieta',
+      label: 'Dieta',
       icon: Utensils,
       accentColor: 'text-cyan-400',
     },
@@ -98,7 +98,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({
   return (
     <nav
       aria-label="Navegação principal"
-      className="BottomNav relative shrink-0 z-40 w-full min-h-[calc(70px+var(--sab))] flex items-center bg-slate-950/95 backdrop-blur-xl border-t border-slate-800 pl-[max(0.375rem,var(--sal))] pr-[max(0.375rem,var(--sar))] sm:pl-[max(1.5rem,var(--sal))] sm:pr-[max(1.5rem,var(--sar))] lg:pl-[max(2.5rem,var(--sal))] lg:pr-[max(2.5rem,var(--sar))] pt-1.5 pb-[calc(var(--sab)+0.375rem)]"
+      className="BottomNav relative shrink-0 z-40 w-full min-h-[calc(70px+var(--sab))] flex items-center bg-slate-950 lg:bg-slate-950/95 lg:backdrop-blur-xl border-t border-slate-800 pl-[max(0.375rem,var(--sal))] pr-[max(0.375rem,var(--sar))] sm:pl-[max(1.5rem,var(--sal))] sm:pr-[max(1.5rem,var(--sar))] lg:pl-[max(2.5rem,var(--sal))] lg:pr-[max(2.5rem,var(--sar))] pt-1.5 pb-[calc(var(--sab)+0.375rem)]"
     >
       <div
         className={`w-full max-w-6xl mx-auto grid items-stretch ${
@@ -135,7 +135,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({
                 <motion.div
                   layoutId="activeBottomNavBg"
                   transition={{ type: 'spring', stiffness: 450, damping: 32 }}
-                  className="absolute inset-0 bg-slate-800/90 rounded-xl sm:rounded-2xl   border border-slate-700"
+                  className="absolute inset-0 bg-slate-800 lg:bg-slate-800/90 rounded-xl sm:rounded-2xl border border-slate-700"
                 />
               )}
 
