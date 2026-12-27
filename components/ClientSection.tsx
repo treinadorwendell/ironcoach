@@ -1622,71 +1622,76 @@ export const ClientSection: React.FC<ClientSectionProps> = ({
                     openStudentProfile(client, 'menu');
                   }
                 }}
-                className="p-4 rounded-2xl bg-slate-900/90 hover:bg-slate-900 border border-slate-800 hover:border-slate-700  transition-all group cursor-pointer touch-manipulation flex items-start justify-between gap-3"
+                className="p-4 rounded-2xl bg-slate-900/90 hover:bg-slate-900 border border-slate-800 hover:border-slate-700 transition-all group cursor-pointer touch-manipulation flex flex-col justify-between gap-3.5 h-full"
               >
-                {/* Informações solicitadas: Nome, Data de nascimento, E-mail e Número de telefone */}
-                <div className="flex items-start gap-3.5 min-w-0 flex-1">
-                  <div
-                    className={`w-12 h-12 rounded-2xl flex items-center justify-center font-black text-lg text-white  shrink-0 group-hover:scale-105 transition ${
-                      client.gender === 'Feminino'
-                        ? 'bg-pink-600'
-                        : 'bg-blue-600'
-                    }`}
-                  >
-                    {client.name.charAt(0)}
-                  </div>
-
-                  <div className="min-w-0 flex-1 space-y-1.5">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <h3 className="text-sm sm:text-base font-bold text-white group-hover:text-emerald-300 transition tracking-tight truncate">
-                        {client.name}
-                      </h3>
-                      {accessReady ? (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-emerald-500/15 border border-slate-800 text-[10px] font-bold text-emerald-300">
-                          <KeyRound className="w-3 h-3" /> Acesso Liberado
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-amber-500/15 border border-slate-800 text-[10px] font-bold text-amber-300">
-                          <AlertCircle className="w-3 h-3" /> Completar Cadastro p/ Acesso
-                        </span>
-                      )}
+                <div className="space-y-3 min-w-0">
+                  {/* Cabeçalho: Avatar, Nome e Status de Acesso */}
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div
+                      className={`w-11 h-11 rounded-2xl flex items-center justify-center font-black text-base text-white shrink-0 group-hover:scale-105 transition ${
+                        client.gender === 'Feminino'
+                          ? 'bg-pink-600'
+                          : 'bg-blue-600'
+                      }`}
+                    >
+                      {client.name.charAt(0)}
                     </div>
 
-                    <div className="space-y-1 text-xs text-slate-400">
-                      {/* Data de Nascimento */}
-                      <div className="flex items-center gap-2 tabular-nums">
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <h3 className="text-sm sm:text-base font-bold text-white group-hover:text-emerald-300 transition tracking-tight leading-snug truncate">
+                        {client.name}
+                      </h3>
+                      <div>
+                        {accessReady ? (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-emerald-500/15 border border-slate-800 text-[10px] font-bold text-emerald-300 leading-tight">
+                            <KeyRound className="w-3 h-3 shrink-0" /> Acesso Liberado
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-amber-500/15 border border-slate-800 text-[10px] font-bold text-amber-300 leading-tight">
+                            <AlertCircle className="w-3 h-3 shrink-0" /> Completar Cadastro p/ Acesso
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Dados de Contato e Nascimento */}
+                  <div className="pt-2.5 border-t border-slate-800/80 space-y-2 text-xs">
+                    {/* E-mail em largura total */}
+                    <div className="flex items-center gap-2 min-w-0 text-slate-300" title={client.email}>
+                      <Mail className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                      <span className="truncate">{client.email}</span>
+                    </div>
+
+                    {/* Nascimento e Telefone distribuídos lado a lado */}
+                    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 text-slate-400 tabular-nums">
+                      <div className="flex items-center gap-1.5 min-w-0">
                         <Calendar className="w-3.5 h-3.5 text-slate-500 shrink-0" />
-                        <span>{client.birthDate || 'Não informada'}</span>
+                        <span className="truncate">{client.birthDate || 'Não informada'}</span>
                       </div>
 
-                      {/* E-mail */}
-                      <div className="flex items-center gap-2 truncate" title={client.email}>
-                        <Mail className="w-3.5 h-3.5 text-slate-500 shrink-0" />
-                        <span className="truncate">{client.email}</span>
-                      </div>
-
-                      {/* Número de Telefone */}
-                      <div className="flex items-center gap-2 tabular-nums">
+                      <div className="flex items-center gap-1.5 min-w-0">
                         <Phone className="w-3.5 h-3.5 text-slate-500 shrink-0" />
-                        <span>{client.phone?.trim() || 'Sem telefone'}</span>
+                        <span className="truncate">{client.phone?.trim() || 'Sem telefone'}</span>
                       </div>
                     </div>
                   </div>
                 </div>
 
-                {/* Botões de Ação Rápida: Criar Treino, Nutrição, Editar Cadastro e Excluir */}
-                <div className="grid grid-cols-2 sm:flex sm:items-center gap-1.5 sm:gap-2 shrink-0 self-start">
+                {/* Barra de Ações Rápidas distribuída em largura total */}
+                <div className="grid grid-cols-4 gap-2 pt-3 border-t border-slate-800">
                   <button
                     type="button"
                     onClick={(e) => {
                       e.stopPropagation();
                       onCreateWorkoutForClient(client);
                     }}
-                    className="w-9 h-9 sm:w-10 sm:h-10 lg:w-11 lg:h-11 rounded-xl bg-cyan-950/50 hover:bg-cyan-900/60 text-cyan-400 hover:text-cyan-300 border border-slate-800 flex items-center justify-center active:scale-95 transition cursor-pointer touch-manipulation shrink-0"
+                    className="min-h-[44px] px-1.5 py-2 rounded-xl bg-cyan-950/50 hover:bg-cyan-900/60 text-cyan-400 hover:text-cyan-300 border border-slate-800 flex flex-col items-center justify-center gap-1 active:scale-95 transition cursor-pointer touch-manipulation"
                     title="Criar Treino para o Aluno"
                     aria-label={`Criar treino para ${client.name}`}
                   >
-                    <FilePlus className="w-4 h-4 sm:w-4.5 sm:h-4.5" />
+                    <FilePlus className="w-4 h-4 shrink-0" />
+                    <span className="text-[10px] font-bold leading-none">Treino</span>
                   </button>
 
                   <button
@@ -1695,11 +1700,12 @@ export const ClientSection: React.FC<ClientSectionProps> = ({
                       e.stopPropagation();
                       openStudentProfile(client, 'nutricao');
                     }}
-                    className="w-9 h-9 sm:w-10 sm:h-10 lg:w-11 lg:h-11 rounded-xl bg-emerald-950/50 hover:bg-emerald-900/60 text-emerald-400 hover:text-emerald-300 border border-slate-800 flex items-center justify-center active:scale-95 transition cursor-pointer  touch-manipulation shrink-0"
+                    className="min-h-[44px] px-1.5 py-2 rounded-xl bg-emerald-950/50 hover:bg-emerald-900/60 text-emerald-400 hover:text-emerald-300 border border-slate-800 flex flex-col items-center justify-center gap-1 active:scale-95 transition cursor-pointer touch-manipulation"
                     title="Abrir Nutrição e Prescrição de Dieta"
                     aria-label={`Abrir nutrição de ${client.name}`}
                   >
-                    <Utensils className="w-4 h-4 sm:w-4.5 sm:h-4.5" />
+                    <Utensils className="w-4 h-4 shrink-0" />
+                    <span className="text-[10px] font-bold leading-none">Dieta</span>
                   </button>
 
                   <button
@@ -1708,11 +1714,12 @@ export const ClientSection: React.FC<ClientSectionProps> = ({
                       e.stopPropagation();
                       openEditModal(client);
                     }}
-                    className="w-9 h-9 sm:w-10 sm:h-10 lg:w-11 lg:h-11 rounded-xl bg-slate-800/90 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-700 flex items-center justify-center active:scale-95 transition cursor-pointer  touch-manipulation shrink-0"
+                    className="min-h-[44px] px-1.5 py-2 rounded-xl bg-slate-800/90 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-700 flex flex-col items-center justify-center gap-1 active:scale-95 transition cursor-pointer touch-manipulation"
                     title="Editar Cadastro e Senha do Aluno"
                     aria-label={`Editar cadastro de ${client.name}`}
                   >
-                    <Edit2 className="w-4 h-4 sm:w-4.5 sm:h-4.5" />
+                    <Edit2 className="w-4 h-4 shrink-0" />
+                    <span className="text-[10px] font-bold leading-none">Editar</span>
                   </button>
 
                   <button
@@ -1721,11 +1728,12 @@ export const ClientSection: React.FC<ClientSectionProps> = ({
                       e.stopPropagation();
                       setClientToDelete(client);
                     }}
-                    className="w-9 h-9 sm:w-10 sm:h-10 lg:w-11 lg:h-11 rounded-xl bg-slate-800/90 hover:bg-rose-950/60 text-rose-400 hover:text-rose-300 border border-slate-700 hover:border-slate-700 flex items-center justify-center active:scale-95 transition cursor-pointer  touch-manipulation shrink-0"
+                    className="min-h-[44px] px-1.5 py-2 rounded-xl bg-slate-800/90 hover:bg-rose-950/60 text-rose-400 hover:text-rose-300 border border-slate-700 flex flex-col items-center justify-center gap-1 active:scale-95 transition cursor-pointer touch-manipulation"
                     title="Excluir Cliente"
                     aria-label={`Excluir ${client.name}`}
                   >
-                    <Trash2 className="w-4 h-4 sm:w-4.5 sm:h-4.5" />
+                    <Trash2 className="w-4 h-4 shrink-0" />
+                    <span className="text-[10px] font-bold leading-none">Excluir</span>
                   </button>
                 </div>
               </div>
