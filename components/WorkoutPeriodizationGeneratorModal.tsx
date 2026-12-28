@@ -51,6 +51,7 @@ import {
   TRAINING_GOAL_OPTIONS,
   TRAINING_LEVEL_OPTIONS,
   addDaysToIsoDate,
+  buildSplitsFromFemaleTemplate,
   calculateWeeklyVolumeMultiplier,
   formatIsoDateBr,
   formatRangeTuple,
@@ -60,12 +61,22 @@ import {
   getCycleWeeks,
   getDefaultMuscleConfigs,
   getDefaultSplitsForFrequency,
+  getLocalTodayIso,
   getWeekPhaseLabel,
   isCompoundExercise,
   isDeloadWeek,
   replaceExerciseInDraftPrograms,
   updateExerciseSetsInDraftPrograms,
 } from '@/lib/workoutPeriodizationEngine';
+import {
+  FEMALE_SPLIT_FREQUENCIES,
+  FemaleSplitTemplate,
+  SplitProfileKey,
+  SubgroupFocusKey,
+  getFemaleSplitTemplateById,
+  getFemaleSplitTemplatesForFrequency,
+  getRecommendedMuscleConfigsForFemaleTemplate,
+} from '@/lib/femaleSplitTemplates';
 
 interface WorkoutPeriodizationGeneratorModalProps {
   client: Client;
@@ -98,7 +109,7 @@ export default function WorkoutPeriodizationGeneratorModal({
   onClose,
   onSavePrograms,
 }: WorkoutPeriodizationGeneratorModalProps) {
-  const todayIso = useMemo(() => new Date().toISOString().split('T')[0], []);
+  const todayIso = useMemo(() => getLocalTodayIso(), []);
 
   // Controle de etapas
   const [currentStep, setCurrentStep] = useState<1 | 2 | 3 | 4>(1);
@@ -112,6 +123,11 @@ export default function WorkoutPeriodizationGeneratorModal({
   );
 
   // Etapa 2: Músculos, séries, prioridades e divisão
+  const [splitProfile, setSplitProfile] = useState<SplitProfileKey>('geral');
+  const [selectedFemaleTemplateId, setSelectedFemaleTemplateId] = useState<string | null>(
+    null
+  );
+  const [templateNotice, setTemplateNotice] = useState<string | null>(null);
   const [muscleConfigs, setMuscleConfigs] = useState<MuscleVolumeConfig[]>(() =>
     getDefaultMuscleConfigs('intermediario', 'Hipertrofia')
   );
@@ -139,9 +155,12 @@ export default function WorkoutPeriodizationGeneratorModal({
     exerciseIdx: number;
     muscleGroup: MuscleGroup;
     currentName: string;
+    subgroupFocus?: SubgroupFocusKey;
+    subgroupLabel?: string;
   } | null>(null);
   const [pickerSearch, setPickerSearch] = useState<string>('');
   const [pickerFilterByEquipment, setPickerFilterByEquipment] = useState<boolean>(true);
+  const [pickerFilterBySubgroup, setPickerFilterBySubgroup] = useState<boolean>(true);
   const [isSaving, setIsSaving] = useState<boolean>(false);
 
   // Helpers derivados
@@ -199,12 +218,21 @@ export default function WorkoutPeriodizationGeneratorModal({
     return map;
   }, [splits]);
 
-  // Estimativa de séries por split (para exibir no editor da Etapa 2)
+  // Estimativa de séries por split (alinhada ao motor para subgrupos acessórios)
   const estimatedSetsPerSplit = useMemo(() => {
+    const isAccessoryOnly = (sp: SplitBlueprint, m: MuscleGroup) => {
+      const slots = (sp.focusSlots || []).filter((s) => s.muscle === m);
+      return (
+        slots.length > 0 &&
+        slots.every((s) => s.focusKey === 'adutores' || s.focusKey === 'abdutores')
+      );
+    };
+
     const occurrences = new Map<MuscleGroup, number>();
     splits.forEach((sp) => {
       sp.muscles.forEach((m) => {
         if (!muscleConfigMap.get(m)?.enabled) return;
+        if (isAccessoryOnly(sp, m)) return;
         occurrences.set(m, (occurrences.get(m) || 0) + 1);
       });
     });
@@ -214,11 +242,24 @@ export default function WorkoutPeriodizationGeneratorModal({
       sp.muscles.forEach((m) => {
         const mc = muscleConfigMap.get(m);
         if (!mc || !mc.enabled) return;
+        const matchingSlots = (sp.focusSlots || []).filter((s) => s.muscle === m);
+        if (isAccessoryOnly(sp, m)) {
+          matchingSlots.forEach((s) => {
+            total += Math.max(2, Math.min(6, s.fixedSetsHint || 3));
+          });
+          return;
+        }
         const occ = occurrences.get(m) || 1;
         const eff = mc.prioritized
           ? Math.max(mc.weeklySets + 2, Math.round(mc.weeklySets * 1.2))
           : mc.weeklySets;
         total += Math.round(eff / occ);
+        // Soma slots acessórios extras no mesmo músculo (ex.: Glúteo Isolado + Abdutores)
+        matchingSlots
+          .filter((s) => (s.focusKey === 'adutores' || s.focusKey === 'abdutores') && s.fixedSetsHint)
+          .forEach((s) => {
+            total += Math.max(2, Math.min(6, s.fixedSetsHint || 3));
+          });
       });
       return total;
     });
@@ -239,9 +280,79 @@ export default function WorkoutPeriodizationGeneratorModal({
     return addDaysToIsoDate(startDate, totalDays);
   }, [startDate, cycleWeeks.length]);
 
+  const femaleTemplatesForFreq = useMemo(
+    () => getFemaleSplitTemplatesForFrequency(frequency),
+    [frequency]
+  );
+
+  const selectedFemaleTemplate = useMemo(
+    () =>
+      splitProfile === 'feminino'
+        ? getFemaleSplitTemplateById(selectedFemaleTemplateId)
+        : undefined,
+    [splitProfile, selectedFemaleTemplateId]
+  );
+
+  const applyFemaleTemplate = (
+    template: FemaleSplitTemplate,
+    nextLevel: TrainingLevelKey = level,
+    nextGoal: TrainingGoalType = goalType
+  ) => {
+    const recConfigs = getRecommendedMuscleConfigsForFemaleTemplate(
+      template,
+      nextLevel,
+      nextGoal
+    );
+    setSplitProfile('feminino');
+    setSelectedFemaleTemplateId(template.id);
+    setFrequency(template.frequency);
+    setMuscleConfigs(recConfigs);
+    setSplits(buildSplitsFromFemaleTemplate(template));
+    setTemplateNotice(
+      `Modelo "${template.name}" aplicado com volume ajustado para glúteos e inferiores.`
+    );
+    if (!hasEditedBaseName) {
+      setBaseProgramName(
+        `${template.name} — ${client.name.split(' ')[0]}`
+      );
+    }
+  };
+
+  const handleSelectSplitProfile = (nextProfile: SplitProfileKey) => {
+    setSplitProfile(nextProfile);
+    if (nextProfile === 'geral') {
+      setSelectedFemaleTemplateId(null);
+      setTemplateNotice(null);
+      setMuscleConfigs(getDefaultMuscleConfigs(level, goalType));
+      setSplits(getDefaultSplitsForFrequency(frequency));
+      if (!hasEditedBaseName) {
+        setBaseProgramName(`${goalType} ${frequency}x — ${client.name.split(' ')[0]}`);
+      }
+      return;
+    }
+
+    const available = getFemaleSplitTemplatesForFrequency(frequency);
+    if (available.length > 0) {
+      const stillValid = available.find((t) => t.id === selectedFemaleTemplateId);
+      applyFemaleTemplate(stillValid || available[0], level, goalType);
+    } else {
+      setSelectedFemaleTemplateId(null);
+      setTemplateNotice(null);
+    }
+  };
+
   // Handlers de Etapa 1
   const handleSelectFrequency = (nextFreq: number) => {
     setFrequency(nextFreq);
+    if (splitProfile === 'feminino') {
+      const femaleForFreq = getFemaleSplitTemplatesForFrequency(nextFreq);
+      if (femaleForFreq.length > 0) {
+        applyFemaleTemplate(femaleForFreq[0], level, goalType);
+        return;
+      }
+      setSelectedFemaleTemplateId(null);
+      setTemplateNotice(null);
+    }
     setSplits(getDefaultSplitsForFrequency(nextFreq, enabledMuscles));
     if (!hasEditedBaseName) {
       setBaseProgramName(`${goalType} ${nextFreq}x — ${client.name.split(' ')[0]}`);
@@ -250,6 +361,16 @@ export default function WorkoutPeriodizationGeneratorModal({
 
   const handleSelectLevel = (nextLevel: TrainingLevelKey) => {
     setLevel(nextLevel);
+    if (splitProfile === 'feminino' && selectedFemaleTemplate) {
+      setMuscleConfigs(
+        getRecommendedMuscleConfigsForFemaleTemplate(
+          selectedFemaleTemplate,
+          nextLevel,
+          goalType
+        )
+      );
+      return;
+    }
     const recommended = getDefaultMuscleConfigs(nextLevel, goalType);
     setMuscleConfigs((prev) =>
       recommended.map((rec) => {
@@ -267,6 +388,16 @@ export default function WorkoutPeriodizationGeneratorModal({
 
   const handleSelectGoal = (nextGoal: TrainingGoalType) => {
     setGoalType(nextGoal);
+    if (splitProfile === 'feminino' && selectedFemaleTemplate) {
+      setMuscleConfigs(
+        getRecommendedMuscleConfigsForFemaleTemplate(
+          selectedFemaleTemplate,
+          level,
+          nextGoal
+        )
+      );
+      return;
+    }
     if (!hasEditedBaseName) {
       setBaseProgramName(`${nextGoal} ${frequency}x — ${client.name.split(' ')[0]}`);
     }
@@ -425,6 +556,9 @@ export default function WorkoutPeriodizationGeneratorModal({
         splits: splitsToUse,
         modelKey,
         cycleKey,
+        splitProfile,
+        splitTemplateId: selectedFemaleTemplate?.id,
+        splitTemplateName: selectedFemaleTemplate?.name,
       },
       exerciseDatabase
     );
@@ -449,7 +583,8 @@ export default function WorkoutPeriodizationGeneratorModal({
       currentExercise.muscleGroup,
       selectedEquipments,
       level,
-      goalType
+      goalType,
+      currentExercise.subgroupFocus as SubgroupFocusKey | undefined
     );
 
     if (candidates.length <= 1) return;
@@ -500,7 +635,8 @@ export default function WorkoutPeriodizationGeneratorModal({
       pickerTarget.muscleGroup,
       pickerFilterByEquipment ? selectedEquipments : [],
       level,
-      goalType
+      goalType,
+      pickerFilterBySubgroup ? pickerTarget.subgroupFocus : undefined
     );
     const query = pickerSearch.trim().toLowerCase();
     if (!query) return exercises;
@@ -513,6 +649,7 @@ export default function WorkoutPeriodizationGeneratorModal({
     pickerTarget,
     exerciseDatabase,
     pickerFilterByEquipment,
+    pickerFilterBySubgroup,
     selectedEquipments,
     level,
     goalType,
@@ -695,6 +832,18 @@ export default function WorkoutPeriodizationGeneratorModal({
                     );
                   })}
                 </div>
+                {femaleTemplatesForFreq.length > 0 && (
+                  <p className="text-xs text-slate-400">
+                    Para {frequency}x/sem há divisões <strong className="text-slate-200">Geral</strong> e{' '}
+                    <strong className="text-emerald-300">
+                      {femaleTemplatesForFreq.length}{' '}
+                      {femaleTemplatesForFreq.length === 1
+                        ? 'modelo feminino'
+                        : 'modelos femininos'}
+                    </strong>{' '}
+                    na próxima etapa.
+                  </p>
+                )}
               </section>
 
               {/* Nível do Praticante */}
@@ -828,6 +977,144 @@ export default function WorkoutPeriodizationGeneratorModal({
           {/* ================= ETAPA 2 ================= */}
           {currentStep === 2 && (
             <>
+              {/* Seletor Geral / Feminino + Cards de Modelos */}
+              <section className="space-y-3 pb-4 border-b border-slate-800">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h3 className="text-sm font-semibold text-slate-100 uppercase tracking-wider">
+                      Perfil da Divisão
+                    </h3>
+                    <p className="text-xs text-slate-400 mt-0.5">
+                      Escolha entre a divisão geral ou modelos femininos com foco em glúteos, posteriores e subgrupos.
+                    </p>
+                  </div>
+                  <div
+                    role="tablist"
+                    aria-label="Perfil da divisão"
+                    className="inline-flex items-center p-1 rounded-xl bg-slate-900 border border-slate-800 shrink-0"
+                  >
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={splitProfile === 'geral'}
+                      onClick={() => handleSelectSplitProfile('geral')}
+                      className={`min-h-[38px] px-4 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
+                        splitProfile === 'geral'
+                          ? 'bg-slate-800 text-slate-100'
+                          : 'text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      Geral
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={splitProfile === 'feminino'}
+                      onClick={() => handleSelectSplitProfile('feminino')}
+                      className={`min-h-[38px] px-4 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
+                        splitProfile === 'feminino'
+                          ? 'bg-emerald-600/25 text-emerald-200 border border-emerald-500/40'
+                          : 'text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      Feminino
+                    </button>
+                  </div>
+                </div>
+
+                {splitProfile === 'feminino' && (
+                  <>
+                    {femaleTemplatesForFreq.length === 0 ? (
+                      <div className="p-4 rounded-xl bg-slate-900 border border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div className="text-xs text-slate-300 leading-relaxed">
+                          Os modelos femininos especializados estão disponíveis para{' '}
+                          <strong className="text-slate-100">3x, 4x, 5x e 6x/semana</strong>.
+                          Alterne a frequência abaixo sem perder seus demais ajustes.
+                        </div>
+                        <div className="flex flex-wrap gap-1.5 shrink-0">
+                          {FEMALE_SPLIT_FREQUENCIES.map((freqOpt) => (
+                            <button
+                              key={freqOpt}
+                              type="button"
+                              onClick={() => handleSelectFrequency(freqOpt)}
+                              className="min-h-[40px] min-w-[48px] px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-700 hover:border-emerald-500 text-xs font-semibold text-emerald-300 tabular-nums transition-colors"
+                            >
+                              {freqOpt}x
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                        {femaleTemplatesForFreq.map((template) => {
+                          const isSelected = selectedFemaleTemplateId === template.id;
+                          return (
+                            <button
+                              key={template.id}
+                              type="button"
+                              onClick={() => applyFemaleTemplate(template)}
+                              className={`p-4 rounded-xl border text-left transition-colors flex flex-col justify-between gap-3 ${
+                                isSelected
+                                  ? 'bg-emerald-950/25 border-emerald-500 text-slate-100'
+                                  : 'bg-slate-900 border-slate-800 text-slate-300 hover:border-slate-700'
+                              }`}
+                            >
+                              <div className="space-y-1.5">
+                                <div className="flex items-start justify-between gap-2">
+                                  <span className="text-sm font-semibold text-slate-100 leading-snug">
+                                    {template.name}
+                                  </span>
+                                  {isSelected && (
+                                    <Check className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+                                  )}
+                                </div>
+                                <p className="text-xs text-slate-400 leading-relaxed">
+                                  {template.shortSubtitle}
+                                </p>
+                              </div>
+
+                              <div className="space-y-1 pt-2 border-t border-slate-800/80 text-[11px] text-slate-300">
+                                {template.weeklySummary.map((item) => (
+                                  <div
+                                    key={item.day}
+                                    className="flex items-baseline gap-2 leading-snug"
+                                  >
+                                    <span className="w-7 font-semibold text-cyan-400 shrink-0">
+                                      {item.day}
+                                    </span>
+                                    <span className="text-slate-300">{item.focus}</span>
+                                  </div>
+                                ))}
+                                {template.frequency === 6 && (
+                                  <div className="flex items-baseline gap-2 leading-snug text-slate-500">
+                                    <span className="w-7 font-semibold shrink-0">Dom</span>
+                                    <span>Descanso</span>
+                                  </div>
+                                )}
+                              </div>
+
+                              {template.attentionNote && (
+                                <div className="flex items-start gap-2 pt-2 border-t border-slate-800/80 text-[11px] text-amber-200/90 leading-relaxed">
+                                  <AlertTriangle className="w-3.5 h-3.5 text-amber-400 shrink-0 mt-0.5" />
+                                  <span>{template.attentionNote}</span>
+                                </div>
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {templateNotice && selectedFemaleTemplate && (
+                      <div className="flex items-start gap-2 px-3 py-2 rounded-lg bg-emerald-950/20 border border-emerald-500/30 text-xs text-emerald-200">
+                        <Check className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+                        <span>{templateNotice}</span>
+                      </div>
+                    )}
+                  </>
+                )}
+              </section>
+
               {/* Barra de resumo + ações rápidas */}
               <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-800">
                 <div className="text-xs sm:text-sm text-slate-300 tabular-nums">
@@ -840,9 +1127,19 @@ export default function WorkoutPeriodizationGeneratorModal({
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
-                    onClick={() =>
-                      setMuscleConfigs(getDefaultMuscleConfigs(level, goalType))
-                    }
+                    onClick={() => {
+                      if (splitProfile === 'feminino' && selectedFemaleTemplate) {
+                        setMuscleConfigs(
+                          getRecommendedMuscleConfigsForFemaleTemplate(
+                            selectedFemaleTemplate,
+                            level,
+                            goalType
+                          )
+                        );
+                      } else {
+                        setMuscleConfigs(getDefaultMuscleConfigs(level, goalType));
+                      }
+                    }}
                     className="min-h-[38px] px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 hover:border-slate-600 text-xs font-medium text-slate-200 flex items-center gap-1.5 whitespace-nowrap shrink-0"
                   >
                     <RotateCcw className="w-3.5 h-3.5" />
@@ -850,13 +1147,19 @@ export default function WorkoutPeriodizationGeneratorModal({
                   </button>
                   <button
                     type="button"
-                    onClick={() =>
-                      setSplits(getDefaultSplitsForFrequency(frequency, enabledMuscles))
-                    }
+                    onClick={() => {
+                      if (splitProfile === 'feminino' && selectedFemaleTemplate) {
+                        applyFemaleTemplate(selectedFemaleTemplate);
+                      } else {
+                        setSplits(getDefaultSplitsForFrequency(frequency, enabledMuscles));
+                      }
+                    }}
                     className="min-h-[38px] px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 hover:border-slate-600 text-xs font-medium text-slate-200 flex items-center gap-1.5 whitespace-nowrap shrink-0"
                   >
                     <Layers className="w-3.5 h-3.5" />
-                    Restaurar divisão {frequency}x
+                    {splitProfile === 'feminino' && selectedFemaleTemplate
+                      ? 'Restaurar modelo'
+                      : `Restaurar divisão ${frequency}x`}
                   </button>
                 </div>
               </div>
@@ -1059,6 +1362,13 @@ export default function WorkoutPeriodizationGeneratorModal({
                           );
                         })}
                       </div>
+
+                      {split.focusSlots && split.focusSlots.length > 0 && (
+                        <div className="text-[11px] text-cyan-300/90 leading-snug">
+                          Focos anatômicos:{' '}
+                          {split.focusSlots.map((slot) => slot.label).join(' · ')}
+                        </div>
+                      )}
 
                       {/* Seleção de músculos neste treino */}
                       <div className="flex flex-wrap gap-1.5">
@@ -1477,7 +1787,12 @@ export default function WorkoutPeriodizationGeneratorModal({
                                 )}
                               </div>
                               <div className="text-xs text-slate-400 mt-0.5 tabular-nums">
-                                {ex.muscleGroup} · {compound ? 'Composto' : 'Isolado'} ·{' '}
+                                {ex.muscleGroup}
+                                {ex.subgroupLabel && (
+                                  <span className="text-cyan-300"> · {ex.subgroupLabel}</span>
+                                )}
+                                {' · '}
+                                {compound ? 'Composto' : 'Isolado'} ·{' '}
                                 {formatEquipment(ex.equipment)} · {ex.repZone} reps ·{' '}
                                 {ex.restSeconds}s
                               </div>
@@ -1540,9 +1855,12 @@ export default function WorkoutPeriodizationGeneratorModal({
                                     exerciseIdx: eIdx,
                                     muscleGroup: ex.muscleGroup,
                                     currentName: ex.name,
+                                    subgroupFocus: ex.subgroupFocus as SubgroupFocusKey | undefined,
+                                    subgroupLabel: ex.subgroupLabel,
                                   });
                                   setPickerSearch('');
                                   setPickerFilterByEquipment(true);
+                                  setPickerFilterBySubgroup(Boolean(ex.subgroupFocus));
                                 }
                               }}
                               className={`min-h-[38px] px-2.5 py-1.5 rounded-lg border text-xs font-medium flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
@@ -1571,6 +1889,23 @@ export default function WorkoutPeriodizationGeneratorModal({
                                   className="w-full min-h-[40px] pl-9 pr-3 py-1.5 rounded-lg bg-slate-900 border border-slate-800 focus:border-cyan-500 text-xs text-slate-100 outline-none"
                                 />
                               </div>
+                              {pickerTarget?.subgroupFocus && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setPickerFilterBySubgroup((prev) => !prev)
+                                  }
+                                  className={`min-h-[40px] px-3 py-1.5 rounded-lg border text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
+                                    pickerFilterBySubgroup
+                                      ? 'bg-emerald-950/50 border-emerald-500/60 text-emerald-200'
+                                      : 'bg-slate-900 border-slate-800 text-slate-400'
+                                  }`}
+                                >
+                                  {pickerFilterBySubgroup
+                                    ? `Foco: ${pickerTarget.subgroupLabel || pickerTarget.subgroupFocus}`
+                                    : `Todo ${pickerTarget.muscleGroup}`}
+                                </button>
+                              )}
                               <button
                                 type="button"
                                 onClick={() =>

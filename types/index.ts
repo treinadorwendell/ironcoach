@@ -225,6 +225,8 @@ export interface ExerciseItem {
   videoUrl?: string;
   gifUrl?: string;
   mediaType?: 'video_upload' | 'video_link' | 'gif' | 'images';
+  subgroupFocus?: string;
+  subgroupLabel?: string;
 }
 
 export interface WorkoutSplit {
@@ -263,6 +265,9 @@ export interface WorkoutPeriodizationMetadata {
   frequencyPerWeek: number;
   priorityMuscles: MuscleGroup[];
   selectedEquipments: string[];
+  splitProfile?: 'geral' | 'feminino';
+  splitTemplateId?: string;
+  splitTemplateName?: string;
   guidelines?: {
     compounds_vs_isolations: string;
     load_progression: string;
@@ -394,6 +399,7 @@ export type AppUserRole = 'trainer' | 'student';
 
 export type StudentNavSection =
   | 'meu-treino'
+  | 'meu-aerobico'
   | 'minha-dieta'
   | 'minha-avaliacao'
   | 'meu-progresso';
@@ -836,6 +842,103 @@ export interface PhysicalAssessment {
   updatedAt: string;
 }
 
+export type AerobicMethod = 'continuo' | 'hiit' | 'fartlek';
+
+export type AerobicModality =
+  | 'esteira'
+  | 'bike'
+  | 'eliptico'
+  | 'escada'
+  | 'remo'
+  | 'corrida'
+  | 'caminhada'
+  | 'corda'
+  | 'natacao'
+  | 'outro';
+
+export type HeartRateZone = 'Z1' | 'Z2' | 'Z3' | 'Z4' | 'Z5';
+
+export type HrFormulaType = 'tanaka' | '220-age' | 'manual';
+
+export interface AerobicIntensityTarget {
+  hrZone?: HeartRateZone;
+  rpe?: number; // PSE 0-10
+  speedKmh?: number; // Velocidade em km/h
+  paceMinPerKm?: string; // Ex: "5:30"
+  inclinePercent?: number; // Inclinação em %
+  resistanceOrWatts?: string; // Ex: "140W", "Nível 8"
+}
+
+export interface FartlekSegment {
+  id: string;
+  label: string;
+  durationMinutes: number;
+  intensity: AerobicIntensityTarget;
+}
+
+export interface AerobicSession {
+  id: string;
+  title: string;
+  method: AerobicMethod;
+  modality: AerobicModality;
+  weekDays: number[]; // 0=Dom, 1=Seg, ..., 6=Sáb
+  warmupMinutes?: number;
+  cooldownMinutes?: number;
+  totalEstimatedMinutes: number;
+  // Contínuo (LISS / MISS)
+  continuousDurationMinutes?: number;
+  continuousDistanceKm?: number;
+  intensity?: AerobicIntensityTarget;
+  // HIIT (Intervalado)
+  rounds?: number;
+  workDurationSeconds?: number;
+  restDurationSeconds?: number;
+  restType?: 'ativa' | 'passiva';
+  workIntensity?: AerobicIntensityTarget;
+  restIntensity?: AerobicIntensityTarget;
+  // Fartlek
+  segments?: FartlekSegment[];
+  notes?: string;
+}
+
+export interface AerobicPlan {
+  id: string;
+  clientId: string;
+  clientName: string;
+  title: string;
+  goal?: string;
+  hrFormula: HrFormulaType;
+  maxHrOverride?: number;
+  weeklyTargetMinutes?: number;
+  generalNotes?: string;
+  sessions: AerobicSession[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AerobicSessionLog {
+  id: string;
+  clientId: string;
+  planId?: string;
+  sessionId?: string;
+  sessionTitle: string;
+  method: AerobicMethod;
+  modality: AerobicModality;
+  date: string; // YYYY-MM-DD
+  completedAt: string;
+  durationMinutes: number;
+  distanceKm?: number;
+  avgHeartRateBpm?: number;
+  maxHeartRateBpm?: number;
+  avgSpeedKmh?: number;
+  inclinePercent?: number;
+  rpe: number; // 0-10
+  notes?: string;
+  loggedByRole: AppUserRole;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export type DevicePreviewMode = 'none' | 'notch' | 'dynamic-island' | 'tablet';
 
 export type PendingSyncOperationType =
@@ -855,6 +958,10 @@ export type PendingSyncOperationType =
   | 'DELETE_DIET_PLAN'
   | 'UPSERT_PHYSICAL_ASSESSMENT'
   | 'DELETE_PHYSICAL_ASSESSMENT'
+  | 'UPSERT_AEROBIC_PLAN'
+  | 'DELETE_AEROBIC_PLAN'
+  | 'UPSERT_AEROBIC_LOG'
+  | 'DELETE_AEROBIC_LOG'
   | 'UPSERT_TRAINER_PROFILE'
   | 'UPSERT_NUTRITION_LIBRARY';
 

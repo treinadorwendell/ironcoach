@@ -18,7 +18,13 @@ import { calculateHydrationTarget } from '@/lib/nutritionEngine';
 import { WorkoutHistoryPage } from './WorkoutHistoryPage';
 import { ClientNutritionWorkspace } from './ClientNutritionWorkspace';
 import { PhysicalAssessmentWorkspace } from './PhysicalAssessmentWorkspace';
+import { AerobicWorkspace } from './AerobicWorkspace';
 import { formatAssessmentDateBr } from '@/lib/physicalAssessment';
+import {
+  calculatePlanWeeklyMinutes,
+  formatAerobicDateBr,
+  formatDurationMinutes,
+} from '@/lib/aerobic';
 import {
   UserPlus,
   Search,
@@ -53,6 +59,7 @@ import {
   RefreshCw,
   Eye,
   EyeOff,
+  HeartPulse,
 } from 'lucide-react';
 
 interface ClientSectionProps {
@@ -175,7 +182,7 @@ export const ClientSection: React.FC<ClientSectionProps> = ({
   const [selectedProfileClientId, setSelectedProfileClientId] = useState<string | null>(
     () => initialProfileClientId || null
   );
-  const [profileSubView, setProfileSubView] = useState<'menu' | 'informacoes' | 'historico' | 'nutricao' | 'avaliacao'>('menu');
+  const [profileSubView, setProfileSubView] = useState<'menu' | 'informacoes' | 'historico' | 'nutricao' | 'avaliacao' | 'aerobico'>('menu');
 
   useEffect(() => {
     if (initialProfileClientId) {
@@ -306,7 +313,7 @@ export const ClientSection: React.FC<ClientSectionProps> = ({
   };
 
   // Populate Info form whenever opening a student's Informações view
-  const openStudentProfile = (client: Client, initialView: 'menu' | 'informacoes' | 'historico' | 'nutricao' | 'avaliacao' = 'menu') => {
+  const openStudentProfile = (client: Client, initialView: 'menu' | 'informacoes' | 'historico' | 'nutricao' | 'avaliacao' | 'aerobico' = 'menu') => {
     const parsed = parseContractCategoryAndSub(client.contractType);
     setSelectedProfileClientId(client.id);
     setProfileSubView(initialView);
@@ -544,6 +551,16 @@ export const ClientSection: React.FC<ClientSectionProps> = ({
       );
     }
 
+    // Sub-visão Treino Aeróbico (Contínuo LISS/MISS, HIIT e Fartlek)
+    if (profileSubView === 'aerobico') {
+      return (
+        <AerobicWorkspace
+          client={selectedProfileClient}
+          onBack={() => setProfileSubView('menu')}
+        />
+      );
+    }
+
     // Sub-visão 1: Histórico de Treinos do Aluno
     if (profileSubView === 'historico') {
       return (
@@ -569,6 +586,10 @@ export const ClientSection: React.FC<ClientSectionProps> = ({
     );
     const clientAssessments = storage.getClientPhysicalAssessments(selectedProfileClient.id);
     const latestAssessment = clientAssessments[0] || null;
+    const clientAerobicPlan = storage.getClientAerobicPlan(selectedProfileClient.id);
+    const clientAerobicLogs = storage.getClientAerobicLogs(selectedProfileClient.id);
+    const aerobicWeeklyMinutes = calculatePlanWeeklyMinutes(clientAerobicPlan);
+    const latestAerobicLog = clientAerobicLogs[0] || null;
 
     // Sub-visão 2: Página "Informações" (Editar Peso, Altura, Cm, Data de nascimento DIA/MÊS/ANO e Tipo de Plano Presencial/Online)
     if (profileSubView === 'informacoes') {
@@ -1286,6 +1307,64 @@ export const ClientSection: React.FC<ClientSectionProps> = ({
 
             <div className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-extrabold shrink-0 self-start sm:self-center">
               <span>Abrir Avaliação Física</span>
+              <ChevronRight className="w-4 h-4" />
+            </div>
+          </button>
+
+          {/* Card 7: TREINO AERÓBICO (CONTÍNUO, HIIT & FARTLEK) */}
+          <button
+            type="button"
+            onClick={() => setProfileSubView('aerobico')}
+            className="sm:col-span-2 w-full p-5 sm:p-6 rounded-3xl bg-slate-900 hover:bg-slate-800 border border-slate-800 hover:border-slate-700 text-left transition active:scale-[0.99] group cursor-pointer touch-manipulation flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+          >
+            <div className="flex items-start sm:items-center gap-4">
+              <div className="w-14 h-14 rounded-2xl bg-amber-500/15 border border-slate-800 text-amber-400 flex items-center justify-center shrink-0 group-hover:scale-105 transition">
+                <HeartPulse className="w-7 h-7" />
+              </div>
+              <div className="space-y-2">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h3 className="text-base sm:text-lg font-extrabold text-white group-hover:text-amber-300 transition">
+                    Treino Aeróbico
+                  </h3>
+                  <span className="text-xs text-amber-400 font-semibold">
+                    · Contínuo (LISS/MISS) · HIIT · Fartlek · Zonas de FC
+                  </span>
+                </div>
+                <p className="text-xs text-slate-300 leading-relaxed max-w-3xl">
+                  Prescrição cardiovascular por zonas de frequência cardíaca, PSE (0–10), velocidade, pace e inclinação, com modelos rápidos prontos e histórico de sessões concluídas.
+                </p>
+
+                <div className="flex items-center gap-2 flex-wrap pt-0.5 text-xs text-slate-400 tabular-nums">
+                  {clientAerobicPlan && clientAerobicPlan.sessions.length > 0 ? (
+                    <>
+                      <span className="font-bold text-amber-300">
+                        {clientAerobicPlan.sessions.length}{' '}
+                        {clientAerobicPlan.sessions.length === 1 ? 'sessão prescrita' : 'sessões prescritas'}
+                      </span>
+                      <span aria-hidden="true">·</span>
+                      <span className="text-slate-200 font-semibold">
+                        {formatDurationMinutes(aerobicWeeklyMinutes)}/sem
+                      </span>
+                      {latestAerobicLog && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span>
+                            Último registro: {formatAerobicDateBr(latestAerobicLog.date)}
+                          </span>
+                        </>
+                      )}
+                    </>
+                  ) : (
+                    <span className="text-xs text-slate-400">
+                      Nenhum protocolo aeróbico prescrito ainda. Toque para criar ou aplicar um modelo rápido.
+                    </span>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            <div className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-xs font-extrabold shrink-0 self-start sm:self-center">
+              <span>Abrir Treino Aeróbico</span>
               <ChevronRight className="w-4 h-4" />
             </div>
           </button>

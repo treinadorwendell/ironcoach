@@ -28,6 +28,7 @@ import { WorkoutExecutionSection } from '@/components/WorkoutExecutionSection';
 import { StudentDietView } from '@/components/StudentDietView';
 import { WorkoutHistoryPage } from '@/components/WorkoutHistoryPage';
 import { PhysicalAssessmentWorkspace } from '@/components/PhysicalAssessmentWorkspace';
+import { AerobicWorkspace } from '@/components/AerobicWorkspace';
 import { AuthScreen } from '@/components/AuthScreen';
 import { TrainerProfileModal } from '@/components/TrainerProfileModal';
 import { StudentSettingsModal } from '@/components/StudentSettingsModal';
@@ -407,6 +408,12 @@ export default function Home() {
       storage.deletePhysicalAssessment(a.id);
       cloudSync.removePhysicalAssessment(a.id);
     });
+
+    // Cascade clean up aerobic plans and logs
+    const removedAerobicPlanIds = storage.deleteAerobicPlansByClient(clientId);
+    removedAerobicPlanIds.forEach((planId) => cloudSync.removeAerobicPlan(planId));
+    const removedAerobicLogIds = storage.deleteAerobicLogsByClient(clientId);
+    removedAerobicLogIds.forEach((logId) => cloudSync.removeAerobicLog(logId));
 
     // Cascade clean up client diet plan
     const clientDietPlan = storage.getClientDietPlan(clientId);
@@ -889,6 +896,23 @@ export default function Home() {
                         setHasActiveRunningSession(false);
                         setActiveWorkoutForExecution(null);
                       }}
+                    />
+                  </motion.div>
+                )}
+
+                {studentSection === 'meu-aerobico' && (
+                  <motion.div
+                    key={`student-aerobico-${effectiveStudent.id}`}
+                    initial={{ opacity: 0, y: 10, scale: 0.995 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, y: -8, scale: 0.995 }}
+                    transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+                    className="w-full"
+                  >
+                    <AerobicWorkspace
+                      client={effectiveStudent}
+                      readOnly={true}
+                      hideBackButton={true}
                     />
                   </motion.div>
                 )}

@@ -14,6 +14,14 @@ import {
   WorkoutProgram,
   WorkoutSplit,
 } from '@/types';
+import {
+  FemaleSplitTemplate,
+  SplitFocusSlot,
+  SplitProfileKey,
+  SubgroupFocusKey,
+  matchesSubgroupFocus,
+  scoreSubgroupBonus,
+} from '@/lib/femaleSplitTemplates';
 
 export interface PeriodizationWeekTemplate {
   week: number;
@@ -144,6 +152,7 @@ export interface SplitBlueprint {
   title: string; // Ex: "Superior — Empurrar"
   weekDays: number[];
   muscles: MuscleGroup[];
+  focusSlots?: SplitFocusSlot[];
 }
 
 export interface MuscleVolumeConfig {
@@ -166,6 +175,9 @@ export interface GeneratorConfig {
   splits: SplitBlueprint[];
   modelKey: PeriodizationModelKey;
   cycleKey: PeriodizationCycleKey;
+  splitProfile?: SplitProfileKey;
+  splitTemplateId?: string;
+  splitTemplateName?: string;
 }
 
 export interface GenerationWarning {
@@ -494,12 +506,48 @@ export function getDefaultSplitsForFrequency(
   }));
 }
 
+export function buildSplitsFromFemaleTemplate(
+  template: FemaleSplitTemplate,
+  enabledMuscles?: MuscleGroup[]
+): SplitBlueprint[] {
+  const activeSet =
+    enabledMuscles && enabledMuscles.length > 0
+      ? new Set<MuscleGroup>(enabledMuscles)
+      : new Set<MuscleGroup>(MUSCLE_GROUPS);
+
+  return template.sessions.map((session, idx) => {
+    const filteredMuscles = session.muscles.filter((m) => activeSet.has(m));
+    const filteredSlots = session.focusSlots?.filter((slot) =>
+      filteredMuscles.includes(slot.muscle)
+    );
+    return {
+      id: `${template.id}-split-${idx + 1}`,
+      label: session.label,
+      title: session.title,
+      weekDays: [...session.weekDays],
+      muscles: filteredMuscles,
+      focusSlots: filteredSlots && filteredSlots.length > 0 ? filteredSlots : undefined,
+    };
+  });
+}
+
+export function getLocalTodayIso(): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
 export function addDaysToIsoDate(isoDate: string, daysToAdd: number): string {
   const parts = isoDate.split('-').map(Number);
   if (parts.length !== 3 || parts.some((n) => Number.isNaN(n))) {
     const fallback = new Date();
     fallback.setDate(fallback.getDate() + daysToAdd);
-    return fallback.toISOString().split('T')[0];
+    const fy = fallback.getFullYear();
+    const fm = String(fallback.getMonth() + 1).padStart(2, '0');
+    const fd = String(fallback.getDate()).padStart(2, '0');
+    return `${fy}-${fm}-${fd}`;
   }
   const dt = new Date(parts[0], parts[1] - 1, parts[2], 12, 0, 0);
   dt.setDate(dt.getDate() + daysToAdd);
@@ -535,13 +583,14 @@ export function getCompatibleExercisesForMuscle(
   muscleGroup: MuscleGroup,
   selectedEquipments: string[],
   level: TrainingLevelKey,
-  goalType: TrainingGoalType
-): { exercises: DatabaseExercise[]; usedEquipmentFallback: boolean } {
+  goalType: TrainingGoalType,
+  subgroupFocus?: SubgroupFocusKey
+): {
+  exercises: DatabaseExercise[];
+  usedEquipmentFallback: boolean;
+  usedSubgroupFallback: boolean;
+} {
   const byMuscle = database.filter((ex) => ex.muscleGroup === muscleGroup);
-  if (byMuscle.length === 0) {
-    return { exercises: [], usedEquipmentFallback: false };
-  }
-
   const equipmentSet = new Set(selectedEquipments);
   const matchesEquipment = (ex: DatabaseExercise) => {
     if (equipmentSet.size === 0) return true;
@@ -549,16 +598,53 @@ export function getCompatibleExercisesForMuscle(
     return equipmentSet.has(eq);
   };
 
-  let pool = byMuscle.filter(matchesEquipment);
   let usedEquipmentFallback = false;
+  let usedSubgroupFallback = false;
+  let pool: DatabaseExercise[] = [];
+
+  if (subgroupFocus) {
+    // Adutores e abdutores podem estar classificados em quadríceps ou glúteo no banco
+    const subgroupSource =
+      subgroupFocus === 'adutores' || subgroupFocus === 'abdutores'
+        ? database
+        : byMuscle;
+    const subgroupAll = subgroupSource.filter((ex) =>
+      matchesSubgroupFocus(ex, subgroupFocus)
+    );
+    const subgroupWithEq = subgroupAll.filter(matchesEquipment);
+
+    if (subgroupWithEq.length > 0) {
+      pool = subgroupWithEq;
+    } else if (subgroupAll.length > 0) {
+      pool = subgroupAll;
+      usedEquipmentFallback = true;
+    } else {
+      usedSubgroupFallback = true;
+    }
+  }
 
   if (pool.length === 0) {
-    pool = byMuscle;
-    usedEquipmentFallback = true;
+    if (byMuscle.length === 0) {
+      return {
+        exercises: [],
+        usedEquipmentFallback: false,
+        usedSubgroupFallback,
+      };
+    }
+    pool = byMuscle.filter(matchesEquipment);
+    if (pool.length === 0) {
+      pool = byMuscle;
+      usedEquipmentFallback = true;
+    }
   }
 
   const scoreExercise = (ex: DatabaseExercise): number => {
     let score = 0;
+
+    // Bônus forte para correspondência anatômica exata do subgrupo
+    if (subgroupFocus) {
+      score += scoreSubgroupBonus(ex, subgroupFocus);
+    }
 
     // Priorizar exercícios com vídeo demonstrativo cadastrado
     if (ex.videoUrl) score += 26;
@@ -627,7 +713,7 @@ export function getCompatibleExercisesForMuscle(
     return a.name.localeCompare(b.name, 'pt-BR');
   });
 
-  return { exercises: ranked, usedEquipmentFallback };
+  return { exercises: ranked, usedEquipmentFallback, usedSubgroupFallback };
 }
 
 function calibrateRepRangeForGoal(
@@ -684,7 +770,8 @@ function buildExerciseObservations(
   week: PeriodizationWeekTemplate,
   totalWeeks: number,
   compound: boolean,
-  isPrioritized: boolean
+  isPrioritized: boolean,
+  subgroupLabel?: string
 ): string {
   const phase = getWeekPhaseLabel(week);
   const rirStr = formatRangeTuple(week.rir, 0);
@@ -695,6 +782,7 @@ function buildExerciseObservations(
     `PSE ${rpeStr}`,
     compound ? 'Composto' : 'Isolado',
   ];
+  if (subgroupLabel) parts.push(subgroupLabel);
   if (isPrioritized) parts.push('Prioridade');
   if (week.notes) parts.push(week.notes);
   return parts.join(' · ');
@@ -727,6 +815,8 @@ interface BasePlannedExercise {
   muscleGroup: MuscleGroup;
   baseSetsOnSplit: number;
   isPrioritized: boolean;
+  subgroupFocus?: SubgroupFocusKey;
+  subgroupLabel?: string;
 }
 
 interface BasePlannedSplit {
@@ -738,7 +828,8 @@ function pickExercisesForMuscleOnSplit(
   rankedCandidates: DatabaseExercise[],
   count: number,
   usedInPreviousSplits: Set<string>,
-  usedInCurrentSplit: Set<string>
+  usedInCurrentSplit: Set<string>,
+  preferIsolatedOnly = false
 ): DatabaseExercise[] {
   const picked: DatabaseExercise[] = [];
   const localUsed = new Set<string>(usedInCurrentSplit);
@@ -769,8 +860,10 @@ function pickExercisesForMuscleOnSplit(
   };
 
   for (let i = 0; i < count; i++) {
-    // 1º exercício (e 2º se count >= 3) prefere composto; complementares preferem isolado
-    const preferCompound = i === 0 || (count >= 3 && i === 1);
+    // Quando o slot é de isoladores (ex.: adutores, abdutores, glúteo isolado), prioriza isolados
+    const preferCompound = preferIsolatedOnly
+      ? false
+      : i === 0 || (count >= 3 && i === 1);
     const chosen = pickNext(preferCompound);
     if (!chosen) break;
     picked.push(chosen);
@@ -805,38 +898,37 @@ export function generatePeriodizedPrograms(
     .map((mc) => mc.muscle);
   const prioritySet = new Set<MuscleGroup>(priorityMuscles);
 
-  // Quantas vezes cada músculo aparece na divisão configurada
+  // Helper: slots acessórios dedicados (adutores/abdutores) têm séries fixas e não drenam o volume principal do músculo
+  const isAccessoryOnlyMuscleInSplit = (split: SplitBlueprint, muscle: MuscleGroup): boolean => {
+    const matching = (split.focusSlots || []).filter((slot) => slot.muscle === muscle);
+    return (
+      matching.length > 0 &&
+      matching.every((slot) => slot.focusKey === 'adutores' || slot.focusKey === 'abdutores')
+    );
+  };
+
+  // Quantas vezes cada músculo aparece com volume PRINCIPAL na divisão configurada
   const muscleOccurrences = new Map<MuscleGroup, number[]>();
   config.splits.forEach((split, splitIdx) => {
     split.muscles.forEach((muscle) => {
       const mc = muscleMap.get(muscle);
       if (!mc || !mc.enabled) return;
+      if (isAccessoryOnlyMuscleInSplit(split, muscle)) return;
       const arr = muscleOccurrences.get(muscle) || [];
       arr.push(splitIdx);
       muscleOccurrences.set(muscle, arr);
     });
   });
 
-  // Cache de exercícios compatíveis por músculo + avisos de fallback
-  const compatibleByMuscle = new Map<MuscleGroup, DatabaseExercise[]>();
+  // Avisos deduplicados por músculo/subgrupo
   const warnings: GenerationWarning[] = [];
-
-  muscleOccurrences.forEach((_, muscle) => {
-    const result = getCompatibleExercisesForMuscle(
-      exerciseDatabase,
-      muscle,
-      config.selectedEquipments,
-      config.level,
-      config.goalType
-    );
-    compatibleByMuscle.set(muscle, result.exercises);
-    if (result.usedEquipmentFallback) {
-      warnings.push({
-        muscle,
-        message: `Sem exercício de ${muscle} nos equipamentos selecionados; o banco completo foi usado como apoio.`,
-      });
-    }
-  });
+  const warningKeys = new Set<string>();
+  const pushWarning = (muscle: MuscleGroup, message: string) => {
+    const key = `${muscle}::${message}`;
+    if (warningKeys.has(key)) return;
+    warningKeys.add(key);
+    warnings.push({ muscle, message });
+  };
 
   // Distribuição base semanal de séries (com bônus de +20% para músculos priorizados)
   const setsPerMusclePerOccurrence = new Map<MuscleGroup, number[]>();
@@ -852,14 +944,17 @@ export function generatePeriodizedPrograms(
     );
   });
 
-  // Montar a estrutura base coerente de exercícios por treino (A..F)
-  const usedAcrossSplitsByMuscle = new Map<MuscleGroup, Set<string>>();
+  // Montar a estrutura base coerente de exercícios por treino (A..F), respeitando subgrupos
+  const usedAcrossSplitsByMuscle = new Map<string, Set<string>>();
   const occurrenceCounter = new Map<MuscleGroup, number>();
 
   const baseSplits: BasePlannedSplit[] = config.splits.map((blueprint, splitIdx) => {
     const orderedMuscles = [...blueprint.muscles]
       .filter((m) => muscleMap.get(m)?.enabled)
       .sort((a, b) => {
+        const aAcc = isAccessoryOnlyMuscleInSplit(blueprint, a) ? 1 : 0;
+        const bAcc = isAccessoryOnlyMuscleInSplit(blueprint, b) ? 1 : 0;
+        if (aAcc !== bAcc) return aAcc - bAcc;
         const aPrio = prioritySet.has(a) ? 0 : 1;
         const bPrio = prioritySet.has(b) ? 0 : 1;
         if (aPrio !== bPrio) return aPrio - bPrio;
@@ -870,54 +965,171 @@ export function generatePeriodizedPrograms(
     const plannedItems: BasePlannedExercise[] = [];
 
     orderedMuscles.forEach((muscle) => {
-      const occIdx = occurrenceCounter.get(muscle) || 0;
-      occurrenceCounter.set(muscle, occIdx + 1);
-      const setsList = setsPerMusclePerOccurrence.get(muscle) || [4];
-      const setsOnSplit = setsList[occIdx] ?? setsList[0] ?? 4;
-
-      const candidates = compatibleByMuscle.get(muscle) || [];
-      if (candidates.length === 0) return;
-
+      const isAccessoryOnly = isAccessoryOnlyMuscleInSplit(blueprint, muscle);
       const isPrioritized = prioritySet.has(muscle);
-      const exerciseCount = chooseExerciseCountForSplitVolume(
-        setsOnSplit,
-        isPrioritized,
-        candidates.length
+      let setsOnSplit = 4;
+
+      if (!isAccessoryOnly) {
+        const occIdx = occurrenceCounter.get(muscle) || 0;
+        occurrenceCounter.set(muscle, occIdx + 1);
+        const setsList = setsPerMusclePerOccurrence.get(muscle) || [4];
+        setsOnSplit = setsList[occIdx] ?? setsList[0] ?? 4;
+      }
+
+      const matchingSlots = (blueprint.focusSlots || []).filter(
+        (slot) => slot.muscle === muscle
       );
 
-      const usedPrev = usedAcrossSplitsByMuscle.get(muscle) || new Set<string>();
-      const chosenExercises = pickExercisesForMuscleOnSplit(
-        candidates,
-        exerciseCount,
-        usedPrev,
-        usedInCurrentSplit
-      );
+      // Monta a lista de sub-alocações (1 padrão ou múltiplas via focusSlots)
+      const subAllocations: {
+        focusKey?: SubgroupFocusKey;
+        label?: string;
+        sets: number;
+        preferIsolatedOnly: boolean;
+      }[] = [];
 
-      chosenExercises.forEach((ex) => {
-        usedPrev.add(ex.id);
-        usedInCurrentSplit.add(ex.id);
-      });
-      usedAcrossSplitsByMuscle.set(muscle, usedPrev);
+      if (matchingSlots.length === 0) {
+        subAllocations.push({
+          sets: setsOnSplit,
+          preferIsolatedOnly: false,
+        });
+      } else if (matchingSlots.length === 1) {
+        const slot = matchingSlots[0];
+        const isAccessoryFocus =
+          slot.focusKey === 'adutores' || slot.focusKey === 'abdutores';
+        const targetSets =
+          isAccessoryFocus && slot.fixedSetsHint
+            ? Math.max(2, Math.min(6, slot.fixedSetsHint))
+            : setsOnSplit;
+        subAllocations.push({
+          focusKey: slot.focusKey,
+          label: slot.label,
+          sets: targetSets,
+          preferIsolatedOnly:
+            isAccessoryFocus || slot.focusKey === 'gluteo-isolado',
+        });
+      } else {
+        // Múltiplos slots para o mesmo músculo (ex.: Glúteo Isolado + Abdutores)
+        const fixedSlots = matchingSlots.filter((s) => s.fixedSetsHint);
+        const mainSlots = matchingSlots.filter((s) => !s.fixedSetsHint);
 
-      // Ordenar compostos antes de isolados dentro do mesmo músculo
-      const sortedChosen = [...chosenExercises].sort((a, b) => {
-        const aComp = isCompoundExercise(a) ? 0 : 1;
-        const bComp = isCompoundExercise(b) ? 0 : 1;
-        return aComp - bComp;
-      });
+        if (mainSlots.length > 0 && fixedSlots.length > 0) {
+          const mainSetsArr = distributeSetsAcrossItems(setsOnSplit, mainSlots.length);
 
-      const setsPerExercise = distributeSetsAcrossItems(
-        setsOnSplit,
-        sortedChosen.length
-      );
+          mainSlots.forEach((slot, idx) => {
+            subAllocations.push({
+              focusKey: slot.focusKey,
+              label: slot.label,
+              sets: mainSetsArr[idx] ?? 3,
+              preferIsolatedOnly:
+                slot.focusKey === 'gluteo-isolado' ||
+                slot.focusKey === 'adutores' ||
+                slot.focusKey === 'abdutores',
+            });
+          });
+          fixedSlots.forEach((slot) => {
+            subAllocations.push({
+              focusKey: slot.focusKey,
+              label: slot.label,
+              sets: Math.max(2, Math.min(6, slot.fixedSetsHint || 3)),
+              preferIsolatedOnly:
+                slot.focusKey === 'gluteo-isolado' ||
+                slot.focusKey === 'adutores' ||
+                slot.focusKey === 'abdutores',
+            });
+          });
+        } else {
+          const splitSetsArr = distributeSetsAcrossItems(
+            setsOnSplit,
+            matchingSlots.length
+          );
+          matchingSlots.forEach((slot, idx) => {
+            subAllocations.push({
+              focusKey: slot.focusKey,
+              label: slot.label,
+              sets: splitSetsArr[idx] ?? 3,
+              preferIsolatedOnly:
+                slot.focusKey === 'gluteo-isolado' ||
+                slot.focusKey === 'adutores' ||
+                slot.focusKey === 'abdutores',
+            });
+          });
+        }
+      }
 
-      sortedChosen.forEach((dbEx, idx) => {
-        plannedItems.push({
-          slotKey: `s${splitIdx}-${muscle}-${idx}`,
-          dbExercise: dbEx,
-          muscleGroup: muscle,
-          baseSetsOnSplit: setsPerExercise[idx] ?? 3,
-          isPrioritized,
+      subAllocations.forEach((alloc, allocIdx) => {
+        const result = getCompatibleExercisesForMuscle(
+          exerciseDatabase,
+          muscle,
+          config.selectedEquipments,
+          config.level,
+          config.goalType,
+          alloc.focusKey
+        );
+
+        if (result.usedSubgroupFallback && alloc.label) {
+          pushWarning(
+            muscle,
+            `Poucas opções específicas de ${alloc.label}; exercícios gerais de ${muscle} foram usados.`
+          );
+        } else if (result.usedEquipmentFallback) {
+          const targetLabel = alloc.label || muscle;
+          pushWarning(
+            muscle,
+            `Sem exercício de ${targetLabel} nos equipamentos selecionados; o banco completo foi usado como apoio.`
+          );
+        }
+
+        const candidates = result.exercises;
+        if (candidates.length === 0) return;
+
+        const isFocusedAccessory =
+          alloc.focusKey === 'adutores' || alloc.focusKey === 'abdutores';
+        const exerciseCount = isFocusedAccessory
+          ? Math.min(alloc.sets >= 5 ? 2 : 1, candidates.length)
+          : chooseExerciseCountForSplitVolume(
+              alloc.sets,
+              isPrioritized,
+              candidates.length
+            );
+
+        const usedKey = alloc.focusKey ? `${muscle}:${alloc.focusKey}` : muscle;
+        const usedPrev = usedAcrossSplitsByMuscle.get(usedKey) || new Set<string>();
+        const chosenExercises = pickExercisesForMuscleOnSplit(
+          candidates,
+          exerciseCount,
+          usedPrev,
+          usedInCurrentSplit,
+          alloc.preferIsolatedOnly
+        );
+
+        chosenExercises.forEach((ex) => {
+          usedPrev.add(ex.id);
+          usedInCurrentSplit.add(ex.id);
+        });
+        usedAcrossSplitsByMuscle.set(usedKey, usedPrev);
+
+        const sortedChosen = [...chosenExercises].sort((a, b) => {
+          const aComp = isCompoundExercise(a) ? 0 : 1;
+          const bComp = isCompoundExercise(b) ? 0 : 1;
+          return alloc.preferIsolatedOnly ? bComp - aComp : aComp - bComp;
+        });
+
+        const setsPerExercise = distributeSetsAcrossItems(
+          alloc.sets,
+          sortedChosen.length
+        );
+
+        sortedChosen.forEach((dbEx, idx) => {
+          plannedItems.push({
+            slotKey: `s${splitIdx}-${muscle}-${alloc.focusKey || 'base'}-${allocIdx}-${idx}`,
+            dbExercise: dbEx,
+            muscleGroup: muscle,
+            baseSetsOnSplit: setsPerExercise[idx] ?? 3,
+            isPrioritized: isPrioritized && !isFocusedAccessory,
+            subgroupFocus: alloc.focusKey,
+            subgroupLabel: alloc.label,
+          });
         });
       });
     });
@@ -961,6 +1173,9 @@ export function generatePeriodizedPrograms(
       frequencyPerWeek: config.frequency,
       priorityMuscles,
       selectedEquipments: [...config.selectedEquipments],
+      ...(config.splitProfile ? { splitProfile: config.splitProfile } : {}),
+      ...(config.splitTemplateId ? { splitTemplateId: config.splitTemplateId } : {}),
+      ...(config.splitTemplateName ? { splitTemplateName: config.splitTemplateName } : {}),
       guidelines: PERIODIZATION_TEMPLATES.guidelines,
     };
 
@@ -995,7 +1210,8 @@ export function generatePeriodizedPrograms(
             weekSpec,
             totalWeeks,
             compound,
-            planned.isPrioritized
+            planned.isPrioritized,
+            planned.subgroupLabel
           ),
           extraBlocks: [],
           setDetails: buildSetDetailsForExercise(scaledSets, repZone, 'Normal'),
@@ -1011,6 +1227,8 @@ export function generatePeriodizedPrograms(
           videoUrl: dbEx.videoUrl,
           gifUrl: dbEx.gifUrl,
           mediaType: dbEx.mediaType,
+          ...(planned.subgroupFocus ? { subgroupFocus: planned.subgroupFocus } : {}),
+          ...(planned.subgroupLabel ? { subgroupLabel: planned.subgroupLabel } : {}),
         };
 
         return exerciseItem;
@@ -1099,7 +1317,8 @@ export function replaceExerciseInDraftPrograms(
               weekSpec,
               weeks.length,
               compound,
-              isPrioritized
+              isPrioritized,
+              ex.subgroupLabel
             )
           : ex.observations;
 

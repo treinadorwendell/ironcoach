@@ -93,6 +93,32 @@ service cloud.firestore {
         && data.heightCm is number && data.heightCm > 0 && data.heightCm <= 260;
     }
 
+    function isValidAerobicPlanData(data) {
+      return data.id is string && data.id.size() >= 1 && data.id.size() <= 128
+        && data.clientId is string && data.clientId.size() >= 1 && data.clientId.size() <= 128
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 150
+        && data.hrFormula in ['tanaka', '220-age', 'manual']
+        && data.sessions is list && data.sessions.size() <= 21;
+    }
+
+    function isValidAerobicLogData(data) {
+      return data.id is string && data.id.size() >= 1 && data.id.size() <= 128
+        && data.clientId is string && data.clientId.size() >= 1 && data.clientId.size() <= 128
+        && data.sessionTitle is string && data.sessionTitle.size() >= 1 && data.sessionTitle.size() <= 150
+        && data.method in ['continuo', 'hiit', 'fartlek']
+        && data.modality is string && data.modality.size() >= 1 && data.modality.size() <= 40
+        && data.date is string && data.date.size() >= 8 && data.date.size() <= 30
+        && data.durationMinutes is number && data.durationMinutes > 0 && data.durationMinutes <= 720
+        && data.rpe is number && data.rpe >= 0 && data.rpe <= 10
+        && data.loggedByRole in ['trainer', 'student']
+        && (!('distanceKm' in data) || (data.distanceKm is number && data.distanceKm >= 0 && data.distanceKm <= 300))
+        && (!('avgHeartRateBpm' in data) || (data.avgHeartRateBpm is number && data.avgHeartRateBpm >= 30 && data.avgHeartRateBpm <= 240))
+        && (!('maxHeartRateBpm' in data) || (data.maxHeartRateBpm is number && data.maxHeartRateBpm >= 30 && data.maxHeartRateBpm <= 240))
+        && (!('avgSpeedKmh' in data) || (data.avgSpeedKmh is number && data.avgSpeedKmh >= 0 && data.avgSpeedKmh <= 50))
+        && (!('inclinePercent' in data) || (data.inclinePercent is number && data.inclinePercent >= 0 && data.inclinePercent <= 30))
+        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 2000));
+    }
+
     // =========================================================================
     // Student Access Directory (email-keyed lookup for student portal login)
     // Listing is strictly disabled to prevent credential/email enumeration.
@@ -272,6 +298,63 @@ service cloud.firestore {
           && isValidDocId(assessmentId)
           && isValidPhysicalAssessmentData(request.resource.data);
         allow delete: if isOwner(userId) && isValidDocId(assessmentId);
+      }
+
+      // Aerobic Plans (trainer full control; linked student read-only scoped to own clientId)
+      match /aerobicPlans/{planId} {
+        allow get: if isValidDocId(planId)
+          && (
+            isOwner(userId)
+            || (isLinkedStudentOf(userId) && resource.data.clientId == linkedStudentClientId())
+          );
+        allow list: if isOwner(userId)
+          || (isLinkedStudentOf(userId) && resource.data.clientId == linkedStudentClientId());
+        allow create, update: if isOwner(userId)
+          && isValidDocId(planId)
+          && isValidAerobicPlanData(request.resource.data);
+        allow delete: if isOwner(userId) && isValidDocId(planId);
+      }
+
+      // Aerobic Session Logs (trainer full control; linked student scoped to own clientId)
+      match /aerobicLogs/{logId} {
+        allow get: if isValidDocId(logId)
+          && (
+            isOwner(userId)
+            || (isLinkedStudentOf(userId) && resource.data.clientId == linkedStudentClientId())
+          );
+        allow list: if isOwner(userId)
+          || (isLinkedStudentOf(userId) && resource.data.clientId == linkedStudentClientId());
+        allow create: if isValidDocId(logId)
+          && isValidAerobicLogData(request.resource.data)
+          && (
+            isOwner(userId)
+            || (
+              isLinkedStudentOf(userId)
+              && request.resource.data.clientId == linkedStudentClientId()
+              && request.resource.data.loggedByRole == 'student'
+            )
+          );
+        allow update: if isValidDocId(logId)
+          && isValidAerobicLogData(request.resource.data)
+          && (
+            isOwner(userId)
+            || (
+              isLinkedStudentOf(userId)
+              && resource.data.clientId == linkedStudentClientId()
+              && request.resource.data.clientId == linkedStudentClientId()
+              && resource.data.loggedByRole == 'student'
+              && request.resource.data.loggedByRole == 'student'
+            )
+          );
+        allow delete: if isValidDocId(logId)
+          && (
+            isOwner(userId)
+            || (
+              isLinkedStudentOf(userId)
+              && resource.data.clientId == linkedStudentClientId()
+              && resource.data.loggedByRole == 'student'
+            )
+          );
       }
 
       // Settings (trainerProfile, nutritionLibrary trainer-only write; activeSession writable by linked student)

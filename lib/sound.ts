@@ -117,6 +117,64 @@ class SoundEffects {
       osc.stop(now + 0.05);
     } catch {}
   }
+
+  // Unlock AudioContext during a user gesture (required by iOS Safari / Chrome)
+  public unlock() {
+    try {
+      this.getAudioContext();
+    } catch {
+      // Ignore if AudioContext is unavailable
+    }
+  }
+
+  // Distinct acoustic cues for aerobic execution phase transitions
+  public playPhaseCue(cue: 'work' | 'rest' | 'transition' | 'complete') {
+    try {
+      const ctx = this.getAudioContext();
+      if (!ctx) return;
+      const now = ctx.currentTime;
+
+      const scheduleTone = (
+        freq: number,
+        startOffset: number,
+        duration: number,
+        volume: number,
+        type: OscillatorType = 'sine'
+      ) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, now + startOffset);
+        gain.gain.setValueAtTime(volume, now + startOffset);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + startOffset + duration);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now + startOffset);
+        osc.stop(now + startOffset + duration + 0.02);
+      };
+
+      if (cue === 'work') {
+        // Energetic ascending double beep for HIIT / hard effort start
+        scheduleTone(783.99, 0, 0.14, 0.28, 'triangle'); // G5
+        scheduleTone(1046.5, 0.16, 0.26, 0.34, 'triangle'); // C6
+      } else if (cue === 'rest') {
+        // Calm descending tone for recovery / pause start
+        scheduleTone(659.25, 0, 0.18, 0.2, 'sine'); // E5
+        scheduleTone(493.88, 0.18, 0.28, 0.16, 'sine'); // B4
+      } else if (cue === 'transition') {
+        // Clean neutral chime for warmup / continuous / fartlek block change
+        scheduleTone(698.46, 0, 0.18, 0.22, 'sine'); // F5
+        scheduleTone(880, 0.14, 0.24, 0.2, 'sine'); // A5
+      } else {
+        // Celebratory 3-note ascending arpeggio on full session completion
+        scheduleTone(523.25, 0, 0.18, 0.26, 'triangle'); // C5
+        scheduleTone(659.25, 0.16, 0.18, 0.28, 'triangle'); // E5
+        scheduleTone(1046.5, 0.32, 0.45, 0.34, 'triangle'); // C6
+      }
+    } catch {
+      // Ignore audio errors on restricted devices
+    }
+  }
 }
 
 export const sounds = new SoundEffects();

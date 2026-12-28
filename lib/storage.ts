@@ -23,6 +23,8 @@ import {
   PendingSyncOperationType,
   StudentIndependentProgressPersist,
   PhysicalAssessment,
+  AerobicPlan,
+  AerobicSessionLog,
 } from '@/types';
 import { INITIAL_EXERCISE_DATABASE } from './exerciseDatabase';
 import { getInitialProfessionalLibrary } from './nutritionEngine';
@@ -45,6 +47,8 @@ const BASE_STORAGE_KEYS = {
   CUSTOM_METHODS: 'ironcoach_custom_methods_v1',
   DIET_PLANS: 'ironcoach_diet_plans_v1',
   PHYSICAL_ASSESSMENTS: 'ironcoach_physical_assessments_v1',
+  AEROBIC_PLANS: 'ironcoach_aerobic_plans_v1',
+  AEROBIC_LOGS: 'ironcoach_aerobic_logs_v1',
   NUTRITION_LIBRARY: 'ironcoach_nutrition_library_v1',
   APP_ROLE: 'ironcoach_app_role_v1',
   ACTIVE_STUDENT_ID: 'ironcoach_active_student_id_v1',
@@ -67,6 +71,8 @@ const ACCOUNT_SCOPED_BASE_KEYS: readonly string[] = [
   BASE_STORAGE_KEYS.CUSTOM_METHODS,
   BASE_STORAGE_KEYS.DIET_PLANS,
   BASE_STORAGE_KEYS.PHYSICAL_ASSESSMENTS,
+  BASE_STORAGE_KEYS.AEROBIC_PLANS,
+  BASE_STORAGE_KEYS.AEROBIC_LOGS,
   BASE_STORAGE_KEYS.NUTRITION_LIBRARY,
   BASE_STORAGE_KEYS.ACTIVE_STUDENT_ID,
   BASE_STORAGE_KEYS.PENDING_SYNC_QUEUE,
@@ -297,6 +303,8 @@ const STORAGE_KEYS = {
   get CUSTOM_METHODS() { return resolveScopedKey(BASE_STORAGE_KEYS.CUSTOM_METHODS); },
   get DIET_PLANS() { return resolveScopedKey(BASE_STORAGE_KEYS.DIET_PLANS); },
   get PHYSICAL_ASSESSMENTS() { return resolveScopedKey(BASE_STORAGE_KEYS.PHYSICAL_ASSESSMENTS); },
+  get AEROBIC_PLANS() { return resolveScopedKey(BASE_STORAGE_KEYS.AEROBIC_PLANS); },
+  get AEROBIC_LOGS() { return resolveScopedKey(BASE_STORAGE_KEYS.AEROBIC_LOGS); },
   get NUTRITION_LIBRARY() { return resolveScopedKey(BASE_STORAGE_KEYS.NUTRITION_LIBRARY); },
   APP_ROLE: BASE_STORAGE_KEYS.APP_ROLE,
   get ACTIVE_STUDENT_ID() { return resolveScopedKey(BASE_STORAGE_KEYS.ACTIVE_STUDENT_ID); },
@@ -2422,6 +2430,127 @@ export const storage = {
     return nextList;
   },
 
+  // ============================================================================
+  // TREINO AERÓBICO (PLANOS E REGISTROS DE CONCLUSÃO)
+  // ============================================================================
+  getAerobicPlans(): AerobicPlan[] {
+    if (typeof window === 'undefined') return [];
+    try {
+      const raw = localStorage.getItem(STORAGE_KEYS.AEROBIC_PLANS);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw) as AerobicPlan[];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch (e) {
+      console.error('Error reading aerobic plans:', e);
+      return [];
+    }
+  },
+
+  saveAerobicPlans(plans: AerobicPlan[]) {
+    if (typeof window === 'undefined') return;
+    safeSetItem(STORAGE_KEYS.AEROBIC_PLANS, JSON.stringify(plans));
+  },
+
+  getClientAerobicPlan(clientId: string): AerobicPlan | null {
+    return this.getAerobicPlans().find((p) => p.clientId === clientId) || null;
+  },
+
+  saveAerobicPlan(plan: AerobicPlan): AerobicPlan[] {
+    const all = this.getAerobicPlans();
+    const idx = all.findIndex((p) => p.id === plan.id || p.clientId === plan.clientId);
+    const updatedItem: AerobicPlan = {
+      ...plan,
+      updatedAt: new Date().toISOString(),
+    };
+    let nextList: AerobicPlan[];
+    if (idx >= 0) {
+      nextList = [...all];
+      nextList[idx] = updatedItem;
+    } else {
+      nextList = [updatedItem, ...all];
+    }
+    this.saveAerobicPlans(nextList);
+    return nextList;
+  },
+
+  deleteAerobicPlan(planId: string): AerobicPlan[] {
+    const nextList = this.getAerobicPlans().filter((p) => p.id !== planId);
+    this.saveAerobicPlans(nextList);
+    return nextList;
+  },
+
+  deleteAerobicPlansByClient(clientId: string): string[] {
+    const all = this.getAerobicPlans();
+    const removedIds = all.filter((p) => p.clientId === clientId).map((p) => p.id);
+    if (removedIds.length > 0) {
+      this.saveAerobicPlans(all.filter((p) => p.clientId !== clientId));
+    }
+    return removedIds;
+  },
+
+  getAerobicLogs(): AerobicSessionLog[] {
+    if (typeof window === 'undefined') return [];
+    try {
+      const raw = localStorage.getItem(STORAGE_KEYS.AEROBIC_LOGS);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw) as AerobicSessionLog[];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch (e) {
+      console.error('Error reading aerobic logs:', e);
+      return [];
+    }
+  },
+
+  saveAerobicLogs(logs: AerobicSessionLog[]) {
+    if (typeof window === 'undefined') return;
+    safeSetItem(STORAGE_KEYS.AEROBIC_LOGS, JSON.stringify(logs));
+  },
+
+  getClientAerobicLogs(clientId: string): AerobicSessionLog[] {
+    return this.getAerobicLogs()
+      .filter((l) => l.clientId === clientId)
+      .sort((a, b) => {
+        const dateCmp = (b.date || '').localeCompare(a.date || '');
+        if (dateCmp !== 0) return dateCmp;
+        return (b.completedAt || b.updatedAt || b.createdAt || '').localeCompare(
+          a.completedAt || a.updatedAt || a.createdAt || ''
+        );
+      });
+  },
+
+  saveAerobicLog(log: AerobicSessionLog): AerobicSessionLog[] {
+    const all = this.getAerobicLogs();
+    const idx = all.findIndex((l) => l.id === log.id);
+    const updatedItem: AerobicSessionLog = {
+      ...log,
+      updatedAt: new Date().toISOString(),
+    };
+    let nextList: AerobicSessionLog[];
+    if (idx >= 0) {
+      nextList = [...all];
+      nextList[idx] = updatedItem;
+    } else {
+      nextList = [updatedItem, ...all];
+    }
+    this.saveAerobicLogs(nextList);
+    return nextList;
+  },
+
+  deleteAerobicLog(logId: string): AerobicSessionLog[] {
+    const nextList = this.getAerobicLogs().filter((l) => l.id !== logId);
+    this.saveAerobicLogs(nextList);
+    return nextList;
+  },
+
+  deleteAerobicLogsByClient(clientId: string): string[] {
+    const all = this.getAerobicLogs();
+    const removedIds = all.filter((l) => l.clientId === clientId).map((l) => l.id);
+    if (removedIds.length > 0) {
+      this.saveAerobicLogs(all.filter((l) => l.clientId !== clientId));
+    }
+    return removedIds;
+  },
+
   getNutritionLibrary(): NutritionProfessionalLibrary {
     const defaults = getInitialProfessionalLibrary();
     if (typeof window === 'undefined') return defaults;
@@ -2855,6 +2984,86 @@ export const storage = {
       return merged;
     } catch (e) {
       console.error('Error merging physical assessments:', e);
+      return incoming;
+    }
+  },
+
+  mergeAerobicPlans(incoming: AerobicPlan[]): AerobicPlan[] {
+    if (typeof window === 'undefined') return incoming;
+    try {
+      const pendingOps = this.getPendingOperations();
+      const deletedIds = new Set(
+        pendingOps
+          .filter((op) => op.type === 'DELETE_AEROBIC_PLAN')
+          .map((op) => op.entityId)
+      );
+      const pendingUpserts = new Map<string, AerobicPlan>();
+      pendingOps
+        .filter((op) => op.type === 'UPSERT_AEROBIC_PLAN')
+        .forEach((op) => {
+          const plan = op.payload as AerobicPlan;
+          if (plan && plan.id) {
+            pendingUpserts.set(plan.id, plan);
+          }
+        });
+
+      const byId = new Map<string, AerobicPlan>();
+      incoming.forEach((p) => {
+        if (p && p.id && !deletedIds.has(p.id)) {
+          byId.set(p.id, pendingUpserts.get(p.id) || p);
+        }
+      });
+      pendingUpserts.forEach((p, id) => {
+        if (!deletedIds.has(id)) {
+          byId.set(id, p);
+        }
+      });
+
+      const merged = Array.from(byId.values());
+      this.saveAerobicPlans(merged);
+      return merged;
+    } catch (e) {
+      console.error('Error merging aerobic plans:', e);
+      return incoming;
+    }
+  },
+
+  mergeAerobicLogs(incoming: AerobicSessionLog[]): AerobicSessionLog[] {
+    if (typeof window === 'undefined') return incoming;
+    try {
+      const pendingOps = this.getPendingOperations();
+      const deletedIds = new Set(
+        pendingOps
+          .filter((op) => op.type === 'DELETE_AEROBIC_LOG')
+          .map((op) => op.entityId)
+      );
+      const pendingUpserts = new Map<string, AerobicSessionLog>();
+      pendingOps
+        .filter((op) => op.type === 'UPSERT_AEROBIC_LOG')
+        .forEach((op) => {
+          const log = op.payload as AerobicSessionLog;
+          if (log && log.id) {
+            pendingUpserts.set(log.id, log);
+          }
+        });
+
+      const byId = new Map<string, AerobicSessionLog>();
+      incoming.forEach((l) => {
+        if (l && l.id && !deletedIds.has(l.id)) {
+          byId.set(l.id, pendingUpserts.get(l.id) || l);
+        }
+      });
+      pendingUpserts.forEach((l, id) => {
+        if (!deletedIds.has(id)) {
+          byId.set(id, l);
+        }
+      });
+
+      const merged = Array.from(byId.values());
+      this.saveAerobicLogs(merged);
+      return merged;
+    } catch (e) {
+      console.error('Error merging aerobic logs:', e);
       return incoming;
     }
   },

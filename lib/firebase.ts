@@ -45,6 +45,8 @@ import {
   StudentSessionContext,
   PendingSyncOperation,
   PhysicalAssessment,
+  AerobicPlan,
+  AerobicSessionLog,
 } from '@/types';
 import { storage, isStudentAccessComplete } from './storage';
 
@@ -920,6 +922,60 @@ class FirestoreSyncService {
       );
       this.activeUnsubscribers.push(unsubPhysicalAssessments);
 
+      // 8c. Aerobic Plans listener (scoped by clientId for linked students)
+      const aerobicPlansColRef = collection(db, 'users', userId, 'aerobicPlans');
+      const aerobicPlansQuery = initialStudentFilterId
+        ? query(aerobicPlansColRef, where('clientId', '==', initialStudentFilterId))
+        : aerobicPlansColRef;
+      const unsubAerobicPlans = onSnapshot(
+        aerobicPlansQuery,
+        (snapshot) => {
+          const studentFilterId = getStudentClientFilterId();
+          const plans: AerobicPlan[] = [];
+          snapshot.forEach((docSnap) => {
+            const data = docSnap.data() as AerobicPlan;
+            if (studentFilterId && data.clientId !== studentFilterId) return;
+            this.recordPayloadHash(`users/${userId}/aerobicPlans/${data.id}`, data);
+            plans.push(data);
+          });
+          storage.mergeAerobicPlans(plans);
+          if (typeof window !== 'undefined') {
+            window.dispatchEvent(new Event('ironcoach:data-synced'));
+          }
+        },
+        (error) => {
+          handleFirestoreError(error, OperationType.LIST, `users/${userId}/aerobicPlans`);
+        }
+      );
+      this.activeUnsubscribers.push(unsubAerobicPlans);
+
+      // 8d. Aerobic Logs listener (scoped by clientId for linked students)
+      const aerobicLogsColRef = collection(db, 'users', userId, 'aerobicLogs');
+      const aerobicLogsQuery = initialStudentFilterId
+        ? query(aerobicLogsColRef, where('clientId', '==', initialStudentFilterId))
+        : aerobicLogsColRef;
+      const unsubAerobicLogs = onSnapshot(
+        aerobicLogsQuery,
+        (snapshot) => {
+          const studentFilterId = getStudentClientFilterId();
+          const logs: AerobicSessionLog[] = [];
+          snapshot.forEach((docSnap) => {
+            const data = docSnap.data() as AerobicSessionLog;
+            if (studentFilterId && data.clientId !== studentFilterId) return;
+            this.recordPayloadHash(`users/${userId}/aerobicLogs/${data.id}`, data);
+            logs.push(data);
+          });
+          storage.mergeAerobicLogs(logs);
+          if (typeof window !== 'undefined') {
+            window.dispatchEvent(new Event('ironcoach:data-synced'));
+          }
+        },
+        (error) => {
+          handleFirestoreError(error, OperationType.LIST, `users/${userId}/aerobicLogs`);
+        }
+      );
+      this.activeUnsubscribers.push(unsubAerobicLogs);
+
       // 9. Trainer Profile listener
       const profileDocRef = doc(db, 'users', userId, 'settings', 'trainerProfile');
       const unsubProfile = onSnapshot(
@@ -1010,6 +1066,8 @@ class FirestoreSyncService {
       const localExercises = storage.getExerciseDatabase().filter((ex) => ex.isCustom);
       const localDietPlans = storage.getDietPlans();
       const localAssessments = storage.getPhysicalAssessments();
+      const localAerobicPlans = storage.getAerobicPlans();
+      const localAerobicLogs = storage.getAerobicLogs();
       const localNutritionLibrary = storage.getNutritionLibrary();
 
       const hasAnyData =
@@ -1019,7 +1077,9 @@ class FirestoreSyncService {
         localCompleted.length > 0 ||
         localExercises.length > 0 ||
         localDietPlans.length > 0 ||
-        localAssessments.length > 0;
+        localAssessments.length > 0 ||
+        localAerobicPlans.length > 0 ||
+        localAerobicLogs.length > 0;
 
       if (!hasAnyData) return;
 
@@ -1091,6 +1151,20 @@ class FirestoreSyncService {
         ops.push({
           ref: doc(db, 'users', userId, 'physicalAssessments', assessment.id),
           data: sanitizeForFirestore({ ...assessment, userId, updatedAt: nowIso }),
+        });
+      });
+
+      localAerobicPlans.forEach((plan) => {
+        ops.push({
+          ref: doc(db, 'users', userId, 'aerobicPlans', plan.id),
+          data: sanitizeForFirestore({ ...plan, userId, updatedAt: nowIso }),
+        });
+      });
+
+      localAerobicLogs.forEach((log) => {
+        ops.push({
+          ref: doc(db, 'users', userId, 'aerobicLogs', log.id),
+          data: sanitizeForFirestore({ ...log, userId, updatedAt: nowIso }),
         });
       });
 
@@ -1820,6 +1894,128 @@ class FirestoreSyncService {
     }
   }
 
+  public async syncAerobicPlan(plan: AerobicPlan) {
+    const targetUid = this.currentUserId || auth.currentUser?.uid;
+    const path = targetUid ? `users/${targetUid}/aerobicPlans/${plan.id}` : '';
+    if (path && !this.hasPayloadChanged(path, plan)) {
+      return;
+    }
+
+    const queuedOp = storage.enqueuePendingOperation({
+      type: 'UPSERT_AEROBIC_PLAN',
+      entityId: plan.id,
+      payload: plan,
+    });
+
+    if (!targetUid || !this.isNetworkOnline()) {
+      this.currentCallbacks?.onSyncStatusChange?.('offline');
+      return;
+    }
+
+    try {
+      await setDoc(
+        doc(db, 'users', targetUid, 'aerobicPlans', plan.id),
+        sanitizeForFirestore({
+          ...plan,
+          userId: targetUid,
+          updatedAt: new Date().toISOString(),
+        })
+      );
+      this.recordPayloadHash(path, plan);
+      storage.removePendingOperation(queuedOp.id);
+    } catch (error) {
+      storage.markPendingOperationAttempt(queuedOp.id);
+      this.currentCallbacks?.onSyncStatusChange?.('offline');
+      handleFirestoreError(error, OperationType.WRITE, path);
+    }
+  }
+
+  public async removeAerobicPlan(planId: string) {
+    const queuedOp = storage.enqueuePendingOperation({
+      type: 'DELETE_AEROBIC_PLAN',
+      entityId: planId,
+      payload: { planId },
+    });
+
+    const targetUid = this.currentUserId || auth.currentUser?.uid;
+    if (!targetUid || !this.isNetworkOnline()) {
+      this.currentCallbacks?.onSyncStatusChange?.('offline');
+      return;
+    }
+
+    const path = `users/${targetUid}/aerobicPlans/${planId}`;
+    try {
+      await deleteDoc(doc(db, 'users', targetUid, 'aerobicPlans', planId));
+      this.lastWrittenPayloadHashes.delete(path);
+      storage.removePendingOperation(queuedOp.id);
+    } catch (error) {
+      storage.markPendingOperationAttempt(queuedOp.id);
+      this.currentCallbacks?.onSyncStatusChange?.('offline');
+      handleFirestoreError(error, OperationType.DELETE, path);
+    }
+  }
+
+  public async syncAerobicLog(log: AerobicSessionLog) {
+    const targetUid = this.currentUserId || auth.currentUser?.uid;
+    const path = targetUid ? `users/${targetUid}/aerobicLogs/${log.id}` : '';
+    if (path && !this.hasPayloadChanged(path, log)) {
+      return;
+    }
+
+    const queuedOp = storage.enqueuePendingOperation({
+      type: 'UPSERT_AEROBIC_LOG',
+      entityId: log.id,
+      payload: log,
+    });
+
+    if (!targetUid || !this.isNetworkOnline()) {
+      this.currentCallbacks?.onSyncStatusChange?.('offline');
+      return;
+    }
+
+    try {
+      await setDoc(
+        doc(db, 'users', targetUid, 'aerobicLogs', log.id),
+        sanitizeForFirestore({
+          ...log,
+          userId: targetUid,
+          updatedAt: new Date().toISOString(),
+        })
+      );
+      this.recordPayloadHash(path, log);
+      storage.removePendingOperation(queuedOp.id);
+    } catch (error) {
+      storage.markPendingOperationAttempt(queuedOp.id);
+      this.currentCallbacks?.onSyncStatusChange?.('offline');
+      handleFirestoreError(error, OperationType.WRITE, path);
+    }
+  }
+
+  public async removeAerobicLog(logId: string) {
+    const queuedOp = storage.enqueuePendingOperation({
+      type: 'DELETE_AEROBIC_LOG',
+      entityId: logId,
+      payload: { logId },
+    });
+
+    const targetUid = this.currentUserId || auth.currentUser?.uid;
+    if (!targetUid || !this.isNetworkOnline()) {
+      this.currentCallbacks?.onSyncStatusChange?.('offline');
+      return;
+    }
+
+    const path = `users/${targetUid}/aerobicLogs/${logId}`;
+    try {
+      await deleteDoc(doc(db, 'users', targetUid, 'aerobicLogs', logId));
+      this.lastWrittenPayloadHashes.delete(path);
+      storage.removePendingOperation(queuedOp.id);
+    } catch (error) {
+      storage.markPendingOperationAttempt(queuedOp.id);
+      this.currentCallbacks?.onSyncStatusChange?.('offline');
+      handleFirestoreError(error, OperationType.DELETE, path);
+    }
+  }
+
   public async syncNutritionLibrary(library: NutritionProfessionalLibrary) {
     const queuedOp = storage.enqueuePendingOperation({
       type: 'UPSERT_NUTRITION_LIBRARY',
@@ -2001,6 +2197,43 @@ class FirestoreSyncService {
       }
       case 'DELETE_PHYSICAL_ASSESSMENT': {
         await deleteDoc(doc(db, 'users', targetUid, 'physicalAssessments', op.entityId));
+        this.lastWrittenPayloadHashes.delete(`users/${targetUid}/physicalAssessments/${op.entityId}`);
+        break;
+      }
+      case 'UPSERT_AEROBIC_PLAN': {
+        const plan = op.payload as AerobicPlan;
+        await setDoc(
+          doc(db, 'users', targetUid, 'aerobicPlans', plan.id),
+          sanitizeForFirestore({
+            ...plan,
+            userId: targetUid,
+            updatedAt: new Date().toISOString(),
+          })
+        );
+        this.recordPayloadHash(`users/${targetUid}/aerobicPlans/${plan.id}`, plan);
+        break;
+      }
+      case 'DELETE_AEROBIC_PLAN': {
+        await deleteDoc(doc(db, 'users', targetUid, 'aerobicPlans', op.entityId));
+        this.lastWrittenPayloadHashes.delete(`users/${targetUid}/aerobicPlans/${op.entityId}`);
+        break;
+      }
+      case 'UPSERT_AEROBIC_LOG': {
+        const log = op.payload as AerobicSessionLog;
+        await setDoc(
+          doc(db, 'users', targetUid, 'aerobicLogs', log.id),
+          sanitizeForFirestore({
+            ...log,
+            userId: targetUid,
+            updatedAt: new Date().toISOString(),
+          })
+        );
+        this.recordPayloadHash(`users/${targetUid}/aerobicLogs/${log.id}`, log);
+        break;
+      }
+      case 'DELETE_AEROBIC_LOG': {
+        await deleteDoc(doc(db, 'users', targetUid, 'aerobicLogs', op.entityId));
+        this.lastWrittenPayloadHashes.delete(`users/${targetUid}/aerobicLogs/${op.entityId}`);
         break;
       }
       case 'UPSERT_TRAINER_PROFILE': {
@@ -2310,6 +2543,34 @@ class FirestoreSyncService {
         assessmentsList.push(data);
       });
       storage.mergePhysicalAssessments(assessmentsList);
+
+      // 9b. Forçar busca e mesclagem de planos aeróbicos (aerobicPlans)
+      const aerobicPlansRef = collection(db, 'users', targetUid, 'aerobicPlans');
+      const aerobicPlansSnap = await getDocs(
+        studentFilterId ? query(aerobicPlansRef, where('clientId', '==', studentFilterId)) : aerobicPlansRef
+      );
+      const aerobicPlansList: AerobicPlan[] = [];
+      aerobicPlansSnap.forEach((docSnap) => {
+        const data = docSnap.data() as AerobicPlan;
+        if (studentFilterId && data.clientId !== studentFilterId) return;
+        this.recordPayloadHash(`users/${targetUid}/aerobicPlans/${data.id}`, data);
+        aerobicPlansList.push(data);
+      });
+      storage.mergeAerobicPlans(aerobicPlansList);
+
+      // 9c. Forçar busca e mesclagem de registros aeróbicos (aerobicLogs)
+      const aerobicLogsRef = collection(db, 'users', targetUid, 'aerobicLogs');
+      const aerobicLogsSnap = await getDocs(
+        studentFilterId ? query(aerobicLogsRef, where('clientId', '==', studentFilterId)) : aerobicLogsRef
+      );
+      const aerobicLogsList: AerobicSessionLog[] = [];
+      aerobicLogsSnap.forEach((docSnap) => {
+        const data = docSnap.data() as AerobicSessionLog;
+        if (studentFilterId && data.clientId !== studentFilterId) return;
+        this.recordPayloadHash(`users/${targetUid}/aerobicLogs/${data.id}`, data);
+        aerobicLogsList.push(data);
+      });
+      storage.mergeAerobicLogs(aerobicLogsList);
 
       // 10. Forçar busca da biblioteca nutricional (settings/nutritionLibrary)
       const nutLibRef = doc(db, 'users', targetUid, 'settings', 'nutritionLibrary');

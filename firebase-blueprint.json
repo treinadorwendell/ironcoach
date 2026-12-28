@@ -202,6 +202,56 @@
         "updatedAt": { "type": "string", "maxLength": 50 }
       },
       "required": ["id", "clientId", "date", "protocol", "weightKg", "heightCm"]
+    },
+    "AerobicPlan": {
+      "title": "AerobicPlan",
+      "description": "Prescrição semanal de treino aeróbico (Contínuo LISS/MISS, HIIT e Fartlek) com zonas de FC, PSE, ritmo e inclinação",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "clientId": { "type": "string", "maxLength": 128 },
+        "clientName": { "type": "string", "maxLength": 150 },
+        "title": { "type": "string", "maxLength": 150 },
+        "goal": { "type": "string", "maxLength": 250 },
+        "hrFormula": { "type": "string", "enum": ["tanaka", "220-age", "manual"] },
+        "maxHrOverride": { "type": "number" },
+        "weeklyTargetMinutes": { "type": "number" },
+        "generalNotes": { "type": "string", "maxLength": 2000 },
+        "sessions": { "type": "array" },
+        "createdAt": { "type": "string", "maxLength": 50 },
+        "updatedAt": { "type": "string", "maxLength": 50 }
+      },
+      "required": ["id", "clientId", "title", "hrFormula", "sessions"]
+    },
+    "AerobicSessionLog": {
+      "title": "AerobicSessionLog",
+      "description": "Registro de sessão aeróbica concluída pelo aluno ou lançada pelo treinador",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "clientId": { "type": "string", "maxLength": 128 },
+        "planId": { "type": "string", "maxLength": 128 },
+        "sessionId": { "type": "string", "maxLength": 128 },
+        "sessionTitle": { "type": "string", "maxLength": 150 },
+        "method": { "type": "string", "enum": ["continuo", "hiit", "fartlek"] },
+        "modality": { "type": "string", "maxLength": 40 },
+        "date": { "type": "string", "maxLength": 30 },
+        "completedAt": { "type": "string", "maxLength": 50 },
+        "durationMinutes": { "type": "number" },
+        "distanceKm": { "type": "number" },
+        "avgHeartRateBpm": { "type": "number" },
+        "maxHeartRateBpm": { "type": "number" },
+        "avgSpeedKmh": { "type": "number" },
+        "inclinePercent": { "type": "number" },
+        "rpe": { "type": "number" },
+        "notes": { "type": "string", "maxLength": 2000 },
+        "loggedByRole": { "type": "string", "enum": ["trainer", "student"] },
+        "createdAt": { "type": "string", "maxLength": 50 },
+        "updatedAt": { "type": "string", "maxLength": 50 }
+      },
+      "required": ["id", "clientId", "sessionTitle", "method", "modality", "date", "durationMinutes", "rpe", "loggedByRole"]
     }
   },
   "firestore": {
@@ -244,6 +294,14 @@
     "/users/{userId}/physicalAssessments/{assessmentId}": {
       "schema": "PhysicalAssessment",
       "description": "Avaliações físicas (dobras cutâneas Jackson & Pollock e circunferências bilaterais) por aluno"
+    },
+    "/users/{userId}/aerobicPlans/{planId}": {
+      "schema": "AerobicPlan",
+      "description": "Planos semanais de treino aeróbico (LISS/MISS, HIIT e Fartlek) por aluno"
+    },
+    "/users/{userId}/aerobicLogs/{logId}": {
+      "schema": "AerobicSessionLog",
+      "description": "Histórico de sessões aeróbicas concluídas por aluno"
     },
     "/users/{userId}/settings/{settingId}": {
       "schema": "UserSettings",

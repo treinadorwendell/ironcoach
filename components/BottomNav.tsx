@@ -10,6 +10,7 @@ import {
   Utensils,
   Ruler,
   TrendingUp,
+  HeartPulse,
 } from 'lucide-react';
 import { motion } from 'motion/react';
 
@@ -73,6 +74,12 @@ export const BottomNav: React.FC<BottomNavProps> = ({
       badge: hasActiveSession ? 'AO VIVO' : undefined,
     },
     {
+      id: 'meu-aerobico',
+      label: 'Aeróbico',
+      icon: HeartPulse,
+      accentColor: 'text-amber-400',
+    },
+    {
       id: 'minha-dieta',
       label: 'Dieta',
       icon: Utensils,
@@ -102,7 +109,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({
     >
       <div
         className={`w-full max-w-6xl mx-auto grid items-stretch ${
-          isStudent ? 'grid-cols-4' : 'grid-cols-3'
+          isStudent ? 'grid-cols-5' : 'grid-cols-3'
         } gap-1 sm:gap-2 lg:gap-3`}
       >
         {items.map((item) => {
