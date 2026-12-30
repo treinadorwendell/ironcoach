@@ -91,6 +91,7 @@ class NotificationService {
 
       const workerUrl = URL.createObjectURL(workerBlob);
       this.worker = new Worker(workerUrl);
+      URL.revokeObjectURL(workerUrl);
 
       this.worker.onmessage = (e) => {
         if (e.data && e.data.type === 'TICK') {
@@ -144,6 +145,7 @@ class NotificationService {
     if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
       try {
         const registration = await navigator.serviceWorker.ready;
+        if (this.activeSessionId !== sessionId) return;
         if (registration && registration.active) {
           registration.active.postMessage({
             type: 'SCHEDULE_REST_NOTIFICATION',
@@ -157,8 +159,11 @@ class NotificationService {
       }
     }
 
+    if (this.activeSessionId !== sessionId) return;
+
     // 4. Client-side timeout backup
     this.scheduledTimeout = setTimeout(() => {
+      if (this.activeSessionId !== sessionId) return;
       this.triggerRestNotificationNow(payload.exerciseName, payload.setNumber, sessionId);
       this.stopBackgroundTicker();
     }, delay);
@@ -184,6 +189,8 @@ class NotificationService {
     if (Date.now() >= this.currentPayload.targetTimeMs) {
       const { exerciseName, setNumber } = this.currentPayload;
       const sessionId = this.activeSessionId || `${exerciseName}-${setNumber}`;
+      this.currentPayload = null;
+      this.countdownBeepedSeconds.clear();
       this.triggerRestNotificationNow(exerciseName, setNumber, sessionId);
     }
   }

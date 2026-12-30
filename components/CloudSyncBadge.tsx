@@ -96,13 +96,21 @@ export const CloudSyncBadge: React.FC<CloudSyncBadgeProps> = ({
   const handleForceSyncFromCloud = async () => {
     if (!user) return;
     setIsBusy(true);
+    setErrorMessage(null);
     try {
       await cloudSync.processPendingQueue();
-      await cloudSync.forceSync();
+      const res = await cloudSync.forceSync();
       if (onManualSyncTrigger) onManualSyncTrigger();
-      setSyncStatus('synced');
+      if (res.success) {
+        setSyncStatus('synced');
+      } else {
+        setSyncStatus('offline');
+        setErrorMessage(res.error || 'Não foi possível sincronizar agora.');
+      }
     } catch (err) {
       console.error(err);
+      setSyncStatus('offline');
+      setErrorMessage('Falha ao sincronizar com a nuvem.');
     } finally {
       setIsBusy(false);
     }
@@ -110,7 +118,18 @@ export const CloudSyncBadge: React.FC<CloudSyncBadgeProps> = ({
 
   const handleForceSeed = async () => {
     if (!user) return;
+    if (cloudSync.isQuotaExhausted()) {
+      setSyncStatus('offline');
+      setErrorMessage('Cota diária gratuita do Firestore atingida. Dados seguros localmente.');
+      return;
+    }
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      setSyncStatus('offline');
+      setErrorMessage('Sem conexão com a internet. Os dados serão enviados quando a rede voltar.');
+      return;
+    }
     setIsBusy(true);
+    setErrorMessage(null);
     try {
       await cloudSync.processPendingQueue();
       await cloudSync.seedLocalToCloud(user.uid);
@@ -118,6 +137,8 @@ export const CloudSyncBadge: React.FC<CloudSyncBadgeProps> = ({
       setSyncStatus('synced');
     } catch (err) {
       console.error(err);
+      setSyncStatus('offline');
+      setErrorMessage('Não foi possível enviar os dados agora.');
     } finally {
       setIsBusy(false);
     }
@@ -128,7 +149,10 @@ export const CloudSyncBadge: React.FC<CloudSyncBadgeProps> = ({
       <div className="relative">
         {user ? (
           <button
-            onClick={() => setIsOpen(!isOpen)}
+            onClick={() => {
+              setErrorMessage(null);
+              setIsOpen(!isOpen);
+            }}
             className={`flex items-center justify-center h-9 sm:h-10 lg:h-[42px] px-2 min-[380px]:px-2.5 sm:px-3.5 rounded-xl border transition active:scale-95 cursor-pointer shrink-0 ${
               pendingQueueCount > 0
                 ? 'border-slate-800 bg-amber-950/40 hover:bg-amber-900/50 text-amber-300'

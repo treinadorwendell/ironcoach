@@ -8,8 +8,12 @@ import {
   DatabaseExercise,
   MuscleGroup,
   CompletedWorkoutRecord,
+  CompletedExerciseRecord,
+  CompletedSetRecord,
+  CompletedSubSetRecord,
   ExecutionSet,
   ExerciseFinishedSnapshot,
+  ExerciseFinishedSnapshotSet,
   ExerciseCommentRecord,
   WorkoutFeedbackReport,
   ExerciseImprovementItem,
@@ -1263,14 +1267,14 @@ export const storage = {
       if (snapshots.length > 0) {
         snapshots
           .filter(
-            (snap: any) =>
+            (snap: ExerciseFinishedSnapshot) =>
               (!clientId || !snap.clientId || snap.clientId === 'general' || snap.clientId === clientId) &&
               snap.exerciseName?.trim().toLowerCase() === cleanName
           )
-          .forEach((snap: any) => {
+          .forEach((snap: ExerciseFinishedSnapshot) => {
             if (Array.isArray(snap.sets)) {
-              const s =
-                snap.sets.find((item: any) => Number(item.setNumber) === Number(setNumber)) ||
+              const s: (ExerciseFinishedSnapshotSet & { targetReps?: number }) | undefined =
+                snap.sets.find((item) => Number(item.setNumber) === Number(setNumber)) ||
                 snap.sets[setNumber - 1];
               if (
                 s &&
@@ -1311,8 +1315,8 @@ export const storage = {
           if (Array.isArray(cw.exercises)) {
             cw.exercises.forEach((ex) => {
               if (ex.name?.trim().toLowerCase() === cleanName && Array.isArray(ex.sets)) {
-                const s =
-                  ex.sets.find((item: any) => Number(item.setNumber) === Number(setNumber)) ||
+                const s: CompletedSetRecord | undefined =
+                  ex.sets.find((item) => Number(item.setNumber) === Number(setNumber)) ||
                   ex.sets[setNumber - 1];
                 if (
                   s &&
@@ -1480,6 +1484,52 @@ export const storage = {
     } catch (e) {
       console.error('Error saving exercise database:', e);
     }
+  },
+
+  mergeCloudExercises(incoming: DatabaseExercise[]): DatabaseExercise[] {
+    if (typeof window === 'undefined') return this.getExerciseDatabase();
+    try {
+      const pendingOps = this.getPendingOperations();
+      const deletedIds = new Set(
+        pendingOps
+          .filter((op) => op.type === 'DELETE_CUSTOM_EXERCISE')
+          .map((op) => op.entityId)
+      );
+      const pendingUpserts = new Map<string, DatabaseExercise>();
+      pendingOps
+        .filter((op) => op.type === 'UPSERT_CUSTOM_EXERCISE')
+        .forEach((op) => {
+          const ex = op.payload as DatabaseExercise;
+          if (ex && ex.id) {
+            pendingUpserts.set(ex.id, ex);
+          }
+        });
+
+      const localRaw = localStorage.getItem(STORAGE_KEYS.EXERCISE_DATABASE);
+      const localStored: DatabaseExercise[] = localRaw ? JSON.parse(localRaw) : [];
+
+      const byId = new Map<string, DatabaseExercise>();
+      localStored.forEach((ex) => {
+        if (ex && ex.id && ex.isModified && !ex.isCustom && !deletedIds.has(ex.id)) {
+          byId.set(ex.id, ex);
+        }
+      });
+      incoming.forEach((ex) => {
+        if (ex && ex.id && (ex.isCustom || ex.isModified) && !deletedIds.has(ex.id)) {
+          byId.set(ex.id, pendingUpserts.get(ex.id) || ex);
+        }
+      });
+      pendingUpserts.forEach((ex, id) => {
+        if (!deletedIds.has(id)) {
+          byId.set(id, ex);
+        }
+      });
+
+      this.saveExerciseDatabase(Array.from(byId.values()));
+    } catch (e) {
+      console.error('Error merging cloud exercises:', e);
+    }
+    return this.getExerciseDatabase();
   },
 
   addExerciseToDatabase(
@@ -1664,6 +1714,7 @@ export const storage = {
         STORAGE_KEYS.COMPLETED_WORKOUTS,
         JSON.stringify(updated)
       );
+      window.dispatchEvent(new Event('ironcoach:completions-updated'));
     }
     return updated;
   },
@@ -1828,7 +1879,7 @@ export const storage = {
       bestOverlapRecord ||
       allClientWorkouts[0];
 
-    const extractExerciseStats = (ex: { sets?: any[] }) => {
+    const extractExerciseStats = (ex: { sets?: CompletedSetRecord[] }) => {
       const sets = Array.isArray(ex.sets) ? ex.sets : [];
       const activeSets = sets.filter((s) => s.completed);
       const targetSets = activeSets.length > 0 ? activeSets : sets;
@@ -1850,7 +1901,7 @@ export const storage = {
         }
 
         if (Array.isArray(s.subSets)) {
-          s.subSets.forEach((sub: any) => {
+          s.subSets.forEach((sub: CompletedSubSetRecord) => {
             if (sub.completed || activeSets.length === 0) {
               const subW = toPositiveNumber(sub.weightKg);
               const subR = toPositiveNumber(sub.completedReps);
@@ -1886,7 +1937,7 @@ export const storage = {
       // Busca o treino anterior mais recente que contenha este exercício específico
       // Priorizando primeiro o treino de referência (mesmo split/programa) se o exercício estiver nele
       let prevWorkoutForEx: CompletedWorkoutRecord | undefined;
-      let prevExRecord: any;
+      let prevExRecord: CompletedExerciseRecord | undefined;
 
       const refEx = (matchingSplitRecord.exercises || []).find(
         (e) => (e.name || '').trim().toLowerCase() === cleanName
@@ -2260,6 +2311,7 @@ export const storage = {
         STORAGE_KEYS.COMPLETED_WORKOUTS,
         JSON.stringify(updated)
       );
+      window.dispatchEvent(new Event('ironcoach:completions-updated'));
     }
     return updated;
   },
@@ -2275,6 +2327,7 @@ export const storage = {
         STORAGE_KEYS.COMPLETED_WORKOUTS,
         JSON.stringify(updated)
       );
+      window.dispatchEvent(new Event('ironcoach:completions-updated'));
     }
     return removedIds;
   },
@@ -2533,12 +2586,18 @@ export const storage = {
       nextList = [updatedItem, ...all];
     }
     this.saveAerobicLogs(nextList);
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new Event('ironcoach:completions-updated'));
+    }
     return nextList;
   },
 
   deleteAerobicLog(logId: string): AerobicSessionLog[] {
     const nextList = this.getAerobicLogs().filter((l) => l.id !== logId);
     this.saveAerobicLogs(nextList);
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new Event('ironcoach:completions-updated'));
+    }
     return nextList;
   },
 
@@ -2547,6 +2606,9 @@ export const storage = {
     const removedIds = all.filter((l) => l.clientId === clientId).map((l) => l.id);
     if (removedIds.length > 0) {
       this.saveAerobicLogs(all.filter((l) => l.clientId !== clientId));
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new Event('ironcoach:completions-updated'));
+      }
     }
     return removedIds;
   },

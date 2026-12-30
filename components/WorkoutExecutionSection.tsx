@@ -1186,19 +1186,6 @@ export const WorkoutExecutionSection: React.FC<WorkoutExecutionSectionProps> = (
     }
   };
 
-  const handleExpandAllExercises = () => {
-    if (!session) return;
-    const allExp: Record<string, boolean> = {};
-    session.exercises.forEach((ex) => {
-      allExp[ex.exerciseId] = true;
-    });
-    setExpandedExerciseIds(allExp);
-  };
-
-  const handleCollapseAllExercises = () => {
-    setExpandedExerciseIds({});
-  };
-
   const startNewSession = useCallback(
     (prog: WorkoutProgram, split?: WorkoutSplit) => {
       persistStartNewSession(prog, split);
@@ -2780,6 +2767,37 @@ export const WorkoutExecutionSection: React.FC<WorkoutExecutionSectionProps> = (
             ) : (
               <div className="space-y-4">
 
+                {/* Top Navigation Card: Voltar, Contagem de Exercícios e Iniciar */}
+                <div className="p-3.5 sm:p-4 rounded-2xl bg-slate-900 border border-slate-800 flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
+                  <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
+                    <button
+                      type="button"
+                      onClick={() => setCurrentStep('selecao-treino')}
+                      className="inline-flex items-center gap-1.5 h-10 sm:h-11 px-3 sm:px-3.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 hover:text-white border border-slate-700 text-xs sm:text-sm font-bold active:scale-95 transition cursor-pointer touch-manipulation whitespace-nowrap shrink-0"
+                      title="Voltar aos Treinos"
+                    >
+                      <ArrowLeft className="w-4 h-4 text-emerald-400 shrink-0" />
+                      <span>Voltar</span>
+                    </button>
+
+                    <span className="text-xs sm:text-sm font-black text-slate-200 uppercase tracking-wider truncate tabular-nums">
+                      Exercícios do Treino ({session.exercises.length})
+                    </span>
+                  </div>
+
+                  {!session.isStarted && (
+                    <button
+                      type="button"
+                      onClick={handleStartWorkout}
+                      className="w-full sm:w-auto h-11 px-5 lg:px-6 rounded-xl bg-emerald-500 hover:bg-emerald-400 active:scale-[0.98] text-slate-950 font-black text-xs sm:text-sm transition flex items-center justify-center gap-2 cursor-pointer touch-manipulation whitespace-nowrap shrink-0"
+                      title="Clique para iniciar o treino e começar a contagem do tempo"
+                    >
+                      <Play className="w-4 h-4 fill-slate-950 shrink-0" />
+                      <span>Iniciar</span>
+                    </button>
+                  )}
+                </div>
+
                 {/* Active Workout Progress Bar (Clean & Focused) */}
                 {(() => {
             const totalCompletedSets = session.exercises.reduce(
@@ -2794,35 +2812,35 @@ export const WorkoutExecutionSection: React.FC<WorkoutExecutionSectionProps> = (
 
             return (
               <div className="p-3.5 sm:p-4 rounded-2xl bg-slate-900 border border-slate-800  space-y-3">
-                <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+                <div className="flex flex-row items-center justify-between gap-2 sm:gap-3">
                   {/* Título Limpo do Treino (sem contador de séries) */}
-                  <div className="flex items-center gap-2">
-                    <span className="p-2 rounded-xl bg-emerald-500/10 text-emerald-400 border border-slate-800 shrink-0">
+                  <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
+                    <span className="p-1.5 sm:p-2 rounded-xl bg-emerald-500/10 text-emerald-400 border border-slate-800 shrink-0">
                       <Flame className="w-4 h-4 text-emerald-400" />
                     </span>
-                    <span className="text-xs sm:text-sm font-bold text-slate-200 uppercase tracking-wider">
+                    <span className="text-[11px] sm:text-sm font-bold text-slate-200 uppercase tracking-wide sm:tracking-wider truncate">
                       Progresso do Treino
                     </span>
                   </div>
 
-                  {/* Apenas: Cronômetro de Treino, Botão de Modo Visualização e Botão Iniciar */}
-                  <div className="flex items-center gap-2 sm:gap-2.5 flex-wrap self-end sm:self-auto">
+                  {/* Apenas: Cronômetro de Treino e Botão de Modo Visualização */}
+                  <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
                     {/* Cronômetro de Treino */}
                     {!session.isStarted ? (
                       <div
-                        className="flex items-center gap-1.5 h-10 sm:h-11 px-3 sm:px-3.5 rounded-xl bg-slate-950 border border-slate-700 font-mono text-xs sm:text-sm font-bold text-slate-400  shrink-0"
+                        className="flex items-center gap-1 sm:gap-1.5 h-9 sm:h-11 px-2.5 sm:px-3.5 rounded-xl bg-slate-950 border border-slate-700 font-mono text-xs sm:text-sm font-bold text-slate-400 tabular-nums shrink-0"
                         title="Cronômetro do treino (aguardando início)"
                       >
-                        <Clock className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-slate-500" />
+                        <Clock className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-slate-500 shrink-0" />
                         <span>00:00</span>
                       </div>
                     ) : (
                       <div
-                        className="flex items-center gap-1.5 sm:gap-2 h-10 sm:h-11 px-3 sm:px-3.5 rounded-xl bg-slate-950 border border-slate-800 font-mono text-xs sm:text-sm font-bold text-emerald-400  shrink-0"
+                        className="flex items-center gap-1 sm:gap-2 h-9 sm:h-11 px-2.5 sm:px-3.5 rounded-xl bg-slate-950 border border-slate-800 font-mono text-xs sm:text-sm font-bold text-emerald-400 tabular-nums shrink-0"
                         title="Cronômetro em contagem contínua"
                       >
-                        <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-                        <Clock className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-emerald-400" />
+                        <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0" />
+                        <Clock className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-emerald-400 shrink-0" />
                         <span>{formatElapsed(session.elapsedSeconds)}</span>
                       </div>
                     )}
@@ -2831,25 +2849,12 @@ export const WorkoutExecutionSection: React.FC<WorkoutExecutionSectionProps> = (
                     <button
                       type="button"
                       onClick={() => setIsViewModeModalOpen(true)}
-                      className="h-10 sm:h-11 w-10 sm:w-11 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 active:scale-95 border border-slate-800 text-amber-400 flex items-center justify-center transition cursor-pointer shrink-0 "
+                      className="h-9 w-9 sm:h-11 sm:w-11 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 active:scale-95 border border-slate-800 text-amber-400 flex items-center justify-center transition cursor-pointer shrink-0"
                       title="Modo Visualização: Clique para abrir as regras e informações do treino"
                       aria-label="Informações sobre o Modo Visualização"
                     >
                       <Info className="w-4 h-4 sm:w-4.5 sm:h-4.5 text-amber-400" />
                     </button>
-
-                    {/* Botão Iniciar */}
-                    {!session.isStarted && (
-                      <button
-                        type="button"
-                        onClick={handleStartWorkout}
-                        className="h-10 sm:h-11 px-4 sm:px-5 lg:px-6 rounded-xl bg-emerald-500 hover:bg-emerald-400 active:scale-95 text-slate-950 font-black text-xs sm:text-sm   transition flex items-center justify-center gap-1.5 sm:gap-2 cursor-pointer touch-manipulation whitespace-nowrap shrink-0"
-                        title="Clique para iniciar o treino e começar a contagem do tempo"
-                      >
-                        <Play className="w-3.5 h-3.5 sm:w-4 sm:h-4 lg:w-4.5 lg:h-4.5 fill-slate-950" />
-                        <span>Iniciar</span>
-                      </button>
-                    )}
                   </div>
                 </div>
 
@@ -3021,47 +3026,6 @@ export const WorkoutExecutionSection: React.FC<WorkoutExecutionSectionProps> = (
               </div>
             );
           })()}
-
-          {/* HEADER DA LISTA DE EXERCÍCIOS: INDICAÇÃO E BOTÕES EXPANDIR/RECOLHER */}
-          <div className="flex items-center justify-between gap-2 px-1">
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setCurrentStep('selecao-treino')}
-                className="p-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-700 active:scale-95 transition cursor-pointer"
-                title="Voltar aos Treinos"
-              >
-                <ArrowLeft className="w-3.5 h-3.5 text-emerald-400" />
-              </button>
-              <span className="text-xs font-black text-slate-200 uppercase tracking-wider">
-                Exercícios do Treino ({session.exercises.length})
-              </span>
-              <span className="text-[11px] text-slate-400 hidden sm:inline">
-                • Toque no exercício para expandir e registrar suas séries
-              </span>
-            </div>
-
-            <div className="flex items-center gap-1.5 sm:gap-2">
-              <button
-                type="button"
-                onClick={handleExpandAllExercises}
-                className="w-9 h-9 sm:w-10 sm:h-10 p-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 hover:text-white transition active:scale-95 flex items-center justify-center cursor-pointer shrink-0"
-                title="Expandir todos os exercícios"
-                aria-label="Expandir todos os exercícios"
-              >
-                <ChevronDown className="w-4 h-4 sm:w-4.5 sm:h-4.5 text-cyan-400" />
-              </button>
-              <button
-                type="button"
-                onClick={handleCollapseAllExercises}
-                className="w-9 h-9 sm:w-10 sm:h-10 p-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 hover:text-white transition active:scale-95 flex items-center justify-center cursor-pointer shrink-0"
-                title="Recolher todos os exercícios"
-                aria-label="Recolher todos os exercícios"
-              >
-                <ChevronUp className="w-4 h-4 sm:w-4.5 sm:h-4.5 text-cyan-400" />
-              </button>
-            </div>
-          </div>
 
           {/* EXERCISE LIST - EXPANDABLE CARDS (INICIALMENTE RECOLHIDOS) */}
           <div className="space-y-3">

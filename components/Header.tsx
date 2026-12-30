@@ -11,8 +11,15 @@ import {
 import { PWAInstallButton } from './PWAInstallButton';
 import { OfflineIndicator } from './OfflineIndicator';
 import { CloudSyncBadge } from './CloudSyncBadge';
+import { WorkoutNotificationsBell } from './WorkoutNotificationsBell';
 import { User } from 'firebase/auth';
-import { TrainerProfile, AppUserRole, Client } from '@/types';
+import {
+  TrainerProfile,
+  AppUserRole,
+  Client,
+  CompletedWorkoutRecord,
+  AerobicSessionLog,
+} from '@/types';
 
 interface HeaderProps {
   activeClientName?: string;
@@ -28,6 +35,9 @@ interface HeaderProps {
   activeStudentId?: string;
   onSelectStudentId?: (studentId: string) => void;
   scrollContainerRef?: React.RefObject<HTMLElement | null>;
+  completedWorkouts?: CompletedWorkoutRecord[];
+  aerobicLogs?: AerobicSessionLog[];
+  notificationScopeKey?: string;
 }
 
 const COMPACT_VIEWPORT_QUERY = '(max-width: 1023px)';
@@ -61,6 +71,9 @@ export const Header: React.FC<HeaderProps> = ({
   activeStudentId,
   onSelectStudentId,
   scrollContainerRef,
+  completedWorkouts = [],
+  aerobicLogs = [],
+  notificationScopeKey = 'local',
 }) => {
   const [isCompactVisible, setIsCompactVisible] = useState(true);
   const headerRef = useRef<HTMLElement | null>(null);
@@ -69,6 +82,7 @@ export const Header: React.FC<HeaderProps> = ({
   const isInteractingRef = useRef(false);
   const isCloudOverlayOpenRef = useRef(false);
   const isPwaOverlayOpenRef = useRef(false);
+  const isNotificationsOverlayOpenRef = useRef(false);
   const pullGestureRef = useRef<PullHoldGesture | null>(null);
 
   const clearHideTimer = useCallback(() => {
@@ -94,7 +108,8 @@ export const Header: React.FC<HeaderProps> = ({
     return (
       isInteractingRef.current ||
       isCloudOverlayOpenRef.current ||
-      isPwaOverlayOpenRef.current
+      isPwaOverlayOpenRef.current ||
+      isNotificationsOverlayOpenRef.current
     );
   }, []);
 
@@ -127,6 +142,21 @@ export const Header: React.FC<HeaderProps> = ({
     (open: boolean) => {
       const prev = isPwaOverlayOpenRef.current;
       isPwaOverlayOpenRef.current = open;
+      if (!isCompactViewport()) return;
+      if (open) {
+        clearHideTimer();
+        setIsCompactVisible(true);
+      } else if (prev) {
+        scheduleAutoHide();
+      }
+    },
+    [clearHideTimer, isCompactViewport, scheduleAutoHide]
+  );
+
+  const handleNotificationsOverlayChange = useCallback(
+    (open: boolean) => {
+      const prev = isNotificationsOverlayOpenRef.current;
+      isNotificationsOverlayOpenRef.current = open;
       if (!isCompactViewport()) return;
       if (open) {
         clearHideTimer();
@@ -615,6 +645,15 @@ export const Header: React.FC<HeaderProps> = ({
           )}
 
           <div className="flex items-center gap-1 min-[380px]:gap-1.5 sm:gap-2">
+            {isTrainer && (
+              <WorkoutNotificationsBell
+                completedWorkouts={completedWorkouts}
+                aerobicLogs={aerobicLogs}
+                clients={clients}
+                scopeKey={notificationScopeKey}
+                onOverlayOpenChange={handleNotificationsOverlayChange}
+              />
+            )}
             <CloudSyncBadge onOverlayOpenChange={handleCloudOverlayChange} />
             <OfflineIndicator />
           </div>

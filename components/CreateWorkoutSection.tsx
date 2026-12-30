@@ -303,6 +303,37 @@ export const CreateWorkoutSection: React.FC<CreateWorkoutSectionProps> = ({
 
   // Controls which program is expanded (accordion expansion effect: starts completely collapsed)
   const [expandedProgramId, setExpandedProgramId] = useState<string | null>(null);
+  const [programGridCols, setProgramGridCols] = useState<number>(1);
+  const expandedProgramContainerRef = useRef<HTMLDivElement | null>(null);
+  const shouldScrollToExpandedRef = useRef(false);
+
+  // Sync program grid column count with Tailwind breakpoints (md: 2, lg: 3, xl: 4)
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const updateCols = () => {
+      const width = window.innerWidth;
+      if (width >= 1280) setProgramGridCols(4);
+      else if (width >= 1024) setProgramGridCols(3);
+      else if (width >= 768) setProgramGridCols(2);
+      else setProgramGridCols(1);
+    };
+    updateCols();
+    window.addEventListener('resize', updateCols);
+    return () => window.removeEventListener('resize', updateCols);
+  }, []);
+
+  // Smoothly scroll to the expanded program editor only on intentional open/switch
+  useEffect(() => {
+    if (!expandedProgramId || !shouldScrollToExpandedRef.current) return;
+    shouldScrollToExpandedRef.current = false;
+    const timer = setTimeout(() => {
+      expandedProgramContainerRef.current?.scrollIntoView({
+        behavior: 'smooth',
+        block: 'start',
+      });
+    }, 260);
+    return () => clearTimeout(timer);
+  }, [expandedProgramId]);
 
   const [isCreatingNewProgram, setIsCreatingNewProgram] = useState(false);
   const [isGeneratorModalOpen, setIsGeneratorModalOpen] = useState(false);
@@ -499,6 +530,7 @@ export const CreateWorkoutSection: React.FC<CreateWorkoutSectionProps> = ({
       return;
     }
 
+    shouldScrollToExpandedRef.current = true;
     setSelectedProgramId(programId);
     setExpandedProgramId(programId);
     setIsCreatingNewProgram(false);
@@ -620,6 +652,7 @@ export const CreateWorkoutSection: React.FC<CreateWorkoutSectionProps> = ({
     };
 
     onSaveWorkout(newProgram);
+    shouldScrollToExpandedRef.current = true;
     setSelectedProgramId(newId);
     setExpandedProgramId(newId);
     setEditingProgram(newProgram);
@@ -1373,11 +1406,11 @@ export const CreateWorkoutSection: React.FC<CreateWorkoutSectionProps> = ({
   };
 
   // Update detail of an individual set (repZone, suggestedWeightKg, method, notes)
-  const handleUpdateSetDetail = (
+  const handleUpdateSetDetail = <K extends keyof ExerciseSetDetail>(
     exIndex: number,
     setIndex: number,
-    field: keyof ExerciseSetDetail,
-    value: any
+    field: K,
+    value: ExerciseSetDetail[K]
   ) => {
     setEditingProgram((prev) => {
       if (!prev) return null;
@@ -1419,7 +1452,7 @@ export const CreateWorkoutSection: React.FC<CreateWorkoutSectionProps> = ({
             setDetails: updatedSets,
           };
           if (field === 'repZone' && setIndex === 0) {
-            updatedEx.repZone = value;
+            updatedEx.repZone = value as string;
           }
           if (field === 'method') {
             const firstSpecial = updatedSets.find((st) => st.method && st.method !== 'Normal');
@@ -1435,7 +1468,8 @@ export const CreateWorkoutSection: React.FC<CreateWorkoutSectionProps> = ({
       );
 
       if (field === 'suggestedWeightKg') {
-        logWorkoutChange('set', 'edit', 'Carga Sugerida Alterada', `"${targetEx.name}" Série ${setIndex + 1}: carga ${value != null && value !== '' ? `${value} kg` : 'sem numeração'}`, currentSplit.name);
+        const numericVal = value as ExerciseSetDetail['suggestedWeightKg'];
+        logWorkoutChange('set', 'edit', 'Carga Sugerida Alterada', `"${targetEx.name}" Série ${setIndex + 1}: carga ${numericVal != null ? `${numericVal} kg` : 'sem numeração'}`, currentSplit.name);
       } else if (field === 'repZone') {
         logWorkoutChange('set', 'edit', 'Repetições Alteradas', `"${targetEx.name}" Série ${setIndex + 1}: ${value} reps`, currentSplit.name);
       } else if (field === 'method') {
@@ -1537,12 +1571,12 @@ export const CreateWorkoutSection: React.FC<CreateWorkoutSectionProps> = ({
   };
 
   // Update a field inside a subsérie
-  const handleUpdateSubSetDetail = (
+  const handleUpdateSubSetDetail = <K extends keyof ExerciseSubSetDetail>(
     exIndex: number,
     setIndex: number,
     subSetIndex: number,
-    field: keyof ExerciseSubSetDetail,
-    value: any
+    field: K,
+    value: ExerciseSubSetDetail[K]
   ) => {
     setEditingProgram((prev) => {
       if (!prev) return null;
@@ -2835,14 +2869,17 @@ export const CreateWorkoutSection: React.FC<CreateWorkoutSectionProps> = ({
                             min="0"
                             step="0.5"
                             value={set.suggestedWeightKg ?? ''}
-                            onChange={(e) =>
+                            onChange={(e) => {
+                              const parsed = parseFloat(e.target.value);
                               handleUpdateSetDetail(
                                 exIndex,
                                 sIdx,
                                 'suggestedWeightKg',
-                                e.target.value ? parseFloat(e.target.value) : undefined
-                              )
-                            }
+                                e.target.value && Number.isFinite(parsed) && parsed >= 0
+                                  ? parsed
+                                  : undefined
+                              );
+                            }}
                             placeholder="kg"
                             className="w-full h-9 sm:h-10 lg:h-[42px] px-2 sm:px-3 rounded-lg bg-slate-900 border border-slate-700 text-xs sm:text-sm font-mono tabular-nums font-bold text-white text-center focus:outline-none focus:border-slate-700"
                           />
@@ -2960,15 +2997,18 @@ export const CreateWorkoutSection: React.FC<CreateWorkoutSectionProps> = ({
                                     min="0"
                                     step="0.5"
                                     value={sub.suggestedWeightKg ?? ''}
-                                    onChange={(e) =>
+                                    onChange={(e) => {
+                                      const parsed = parseFloat(e.target.value);
                                       handleUpdateSubSetDetail(
                                         exIndex,
                                         sIdx,
                                         subIdx,
                                         'suggestedWeightKg',
-                                        e.target.value ? parseFloat(e.target.value) : undefined
-                                      )
-                                    }
+                                        e.target.value && Number.isFinite(parsed) && parsed >= 0
+                                          ? parsed
+                                          : undefined
+                                      );
+                                    }}
                                     placeholder="kg"
                                     className="w-full h-8 sm:h-9 px-2 rounded bg-slate-950 border border-slate-700 text-xs font-mono tabular-nums font-bold text-white text-center focus:outline-none focus:border-slate-700"
                                   />
@@ -3321,143 +3361,141 @@ export const CreateWorkoutSection: React.FC<CreateWorkoutSectionProps> = ({
           </form>
         )}
 
-        {/* Existing Programs Pills / Cards with Actions */}
+        {/* Existing Programs Cards Grouped by Row with Inline Full-Width Expansion */}
         {clientPrograms.length > 0 ? (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
-            {clientPrograms.map((prog) => {
-              const isSelected = prog.id === selectedProgramId;
-              const isExpanded = prog.id === expandedProgramId;
-              const splitsCount = prog.splits?.length || 0;
-              const totalExercises = (prog.splits || []).reduce(
-                (acc, s) => acc + (s.exercises?.length || 0),
-                0
+          <div className="space-y-3">
+            {Array.from(
+              { length: Math.ceil(clientPrograms.length / programGridCols) },
+              (_, rowIndex) =>
+                clientPrograms.slice(
+                  rowIndex * programGridCols,
+                  (rowIndex + 1) * programGridCols
+                )
+            ).map((row, rowIndex) => {
+              const rowContainsExpanded = Boolean(
+                expandedProgramId &&
+                  editingProgram &&
+                  editingProgram.id === expandedProgramId &&
+                  row.some((p) => p.id === expandedProgramId)
               );
 
               return (
-                <div
-                  key={prog.id}
-                  onClick={() => handleSelectProgram(prog.id)}
-                  className={`p-3.5 rounded-2xl border text-left cursor-pointer transition-all duration-200  ${
-                    isExpanded
-                      ? 'bg-slate-900 border-cyan-500/50'
-                      : isSelected
-                      ? 'bg-slate-900/70 border-slate-700'
-                      : 'bg-slate-950/80 border-slate-800 hover:border-slate-700 hover:bg-slate-900/50'
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-1.5">
-                    <div className="flex items-center gap-1.5 min-w-0 flex-1">
-                      <span className="font-extrabold text-xs sm:text-sm text-white block truncate">
-                        {prog.name}
-                      </span>
-                    </div>
+                <div key={`prog-row-${rowIndex}`} className="space-y-3">
+                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
+                    {row.map((prog) => {
+                      const isSelected = prog.id === selectedProgramId;
+                      const isExpanded = prog.id === expandedProgramId;
+                      const splitsCount = prog.splits?.length || 0;
+                      const totalExercises = (prog.splits || []).reduce(
+                        (acc, s) => acc + (s.exercises?.length || 0),
+                        0
+                      );
+
+                      return (
+                        <div
+                          key={prog.id}
+                          onClick={() => handleSelectProgram(prog.id)}
+                          className={`p-3.5 rounded-2xl border text-left cursor-pointer transition-all duration-200 ${
+                            isExpanded
+                              ? 'bg-slate-950 border-cyan-500/70'
+                              : isSelected
+                              ? 'bg-slate-900/70 border-slate-700'
+                              : 'bg-slate-950/80 border-slate-800 hover:border-slate-700 hover:bg-slate-900/50'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-1.5">
+                            <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                              <span
+                                className={`font-extrabold text-xs sm:text-sm block truncate ${
+                                  isExpanded ? 'text-cyan-300' : 'text-white'
+                                }`}
+                              >
+                                {prog.name}
+                              </span>
+                            </div>
+                          </div>
+
+                          {prog.periodization && (
+                            <div className="mt-1.5 text-[11px] text-cyan-300/90 tabular-nums truncate">
+                              Sem {prog.periodization.weekNumber}/{prog.periodization.totalWeeks} ·{' '}
+                              {prog.periodization.phaseLabel} · RIR {prog.periodization.targetRir} · PSE{' '}
+                              {prog.periodization.targetRpe}
+                            </div>
+                          )}
+
+                          {prog.startDate && prog.endDate && (
+                            <div className="mt-0.5 text-[10px] text-slate-500 tabular-nums">
+                              {formatIsoDateBr(prog.startDate)} – {formatIsoDateBr(prog.endDate)}
+                            </div>
+                          )}
+
+                          <div className="flex items-center justify-between text-[10px] text-slate-400 mt-2.5 pt-2 border-t border-slate-800">
+                            <span className="tabular-nums">
+                              {splitsCount} treino{splitsCount === 1 ? '' : 's'} · {totalExercises} ex.
+                            </span>
+                            <div
+                              className={`p-1.5 rounded-lg border flex items-center justify-center transition ${
+                                isExpanded
+                                  ? 'bg-cyan-500/15 border-cyan-500/40 text-cyan-300'
+                                  : 'bg-slate-900/90 border-slate-800 text-cyan-400'
+                              }`}
+                              title={isExpanded ? 'Recolher' : 'Expandir Treino'}
+                            >
+                              {isExpanded ? (
+                                <ChevronUp className="w-4 h-4" />
+                              ) : (
+                                <ChevronDown className="w-4 h-4" />
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
                   </div>
 
-                  {prog.periodization && (
-                    <div className="mt-1.5 text-[11px] text-cyan-300/90 tabular-nums truncate">
-                      Sem {prog.periodization.weekNumber}/{prog.periodization.totalWeeks} ·{' '}
-                      {prog.periodization.phaseLabel} · RIR {prog.periodization.targetRir} · PSE{' '}
-                      {prog.periodization.targetRpe}
-                    </div>
-                  )}
+                  {/* 3 & 4. TREINOS E EXERCÍCIOS EXPANDIDOS EM LARGURA TOTAL ABAIXO DA LINHA */}
+                  <AnimatePresence initial={false}>
+                    {rowContainsExpanded && editingProgram && (
+                      <motion.div
+                        ref={expandedProgramContainerRef}
+                        key={editingProgram.id}
+                        initial={{ opacity: 0, height: 0, y: -6 }}
+                        animate={{ opacity: 1, height: 'auto', y: 0 }}
+                        exit={{ opacity: 0, height: 0, y: -6 }}
+                        transition={{ duration: 0.25, ease: 'easeInOut' }}
+                        className="scroll-mt-4 pt-3 border-t-2 border-cyan-500/50 space-y-3 overflow-hidden"
+                      >
+                        {/* Header com ações do programa ativo */}
+                        <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+                          <span className="text-xs font-bold text-cyan-300 truncate">
+                            {editingProgram.name}
+                          </span>
+                          <div className="flex items-center gap-2 shrink-0">
+                            <button
+                              type="button"
+                              onClick={(e) => handleOpenEditProgramModal(editingProgram, e)}
+                              className="text-xs text-cyan-400 hover:text-cyan-300 flex items-center gap-1 active:scale-95 transition bg-slate-950 px-2.5 py-1.5 rounded-lg border border-slate-800"
+                              title="Editar informações gerais deste programa"
+                            >
+                              <Edit3 className="w-3 h-3" />
+                              <span>Editar Informações</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setProgramToDelete(editingProgram);
+                              }}
+                              className="text-xs text-rose-400 hover:text-rose-300 flex items-center gap-1 active:scale-95 transition bg-slate-950 px-2.5 py-1.5 rounded-lg border border-slate-800"
+                              title="Excluir este programa de treino"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                              <span>Excluir Programa</span>
+                            </button>
+                          </div>
+                        </div>
 
-                  {prog.startDate && prog.endDate && (
-                    <div className="mt-0.5 text-[10px] text-slate-500 tabular-nums">
-                      {formatIsoDateBr(prog.startDate)} – {formatIsoDateBr(prog.endDate)}
-                    </div>
-                  )}
-
-                  <div className="flex items-center justify-between text-[10px] text-slate-400 mt-2.5 pt-2 border-t border-slate-800">
-                    <span className="tabular-nums">
-                      {splitsCount} treino{splitsCount === 1 ? '' : 's'} · {totalExercises} ex.
-                    </span>
-                    <div
-                      className="p-1.5 rounded-lg bg-slate-900/90 border border-slate-800 flex items-center justify-center text-cyan-400"
-                      title={isExpanded ? 'Recolher' : 'Expandir Treino'}
-                    >
-                      {isExpanded ? (
-                        <ChevronUp className="w-4 h-4" />
-                      ) : (
-                        <ChevronDown className="w-4 h-4" />
-                      )}
-                    </div>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        ) : (
-          !isCreatingNewProgram && (
-            <div className="p-6 text-center rounded-xl bg-slate-950/50 border border-dashed border-slate-800">
-              <Dumbbell className="w-8 h-8 text-slate-600 mx-auto mb-2" />
-              <p className="text-xs text-slate-400">
-                Este aluno ainda não possui programas de treino cadastrados.
-              </p>
-              <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setIsGeneratorModalOpen(true)}
-                  className="px-4 py-2 rounded-xl bg-cyan-600/20 hover:bg-cyan-600/30 border border-cyan-500/60 text-cyan-200 font-bold text-xs inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
-                >
-                  <Sparkles className="w-3.5 h-3.5 text-cyan-400" />
-                  <span>Gerar Periodização Automática</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsCreatingNewProgram(true);
-                    setNewProgName(`Periodização de ${selectedClient?.name || 'Treino'}`);
-                  }}
-                  className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>Criar Primeiro Programa</span>
-                </button>
-              </div>
-            </div>
-          )
-        )}
-      </div>
-
-      {/* 3 & 4. TREINOS E EXERCÍCIOS DO PROGRAMA SELECIONADO (COM EFEITO DE EXPANSÃO) */}
-      <AnimatePresence mode="wait">
-        {expandedProgramId && editingProgram && editingProgram.id === expandedProgramId && (
-          <motion.div
-            key={editingProgram.id}
-            initial={{ opacity: 0, height: 0, y: -6 }}
-            animate={{ opacity: 1, height: 'auto', y: 0 }}
-            exit={{ opacity: 0, height: 0, y: -6 }}
-            transition={{ duration: 0.3, ease: 'easeInOut' }}
-            className="space-y-4 overflow-hidden"
-          >
-            {/* Header com ações do programa ativo */}
-            <div className="flex items-center justify-end px-2 pt-1">
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={(e) => handleOpenEditProgramModal(editingProgram, e)}
-                  className="text-xs text-cyan-400 hover:text-cyan-300 flex items-center gap-1 active:scale-95 transition bg-slate-900 px-2.5 py-1 rounded-lg border border-slate-800"
-                  title="Editar informações gerais deste programa"
-                >
-                  <Edit3 className="w-3 h-3" />
-                  <span>Editar Informações</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setProgramToDelete(editingProgram);
-                  }}
-                  className="text-xs text-rose-400 hover:text-rose-300 flex items-center gap-1 active:scale-95 transition bg-slate-900 px-2.5 py-1 rounded-lg border border-slate-800"
-                  title="Excluir este programa de treino"
-                >
-                  <Trash2 className="w-3 h-3" />
-                  <span>Excluir Programa</span>
-                </button>
-              </div>
-            </div>
-
-            <div className="p-4 sm:p-5 rounded-2xl bg-slate-900 border border-slate-800  space-y-4">
+                        <div className="p-3.5 sm:p-5 rounded-2xl bg-slate-950/90 border border-slate-800 space-y-4">
             {/* Header: Splits Management */}
             <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 border-b border-slate-800 pb-3">
               <div className="space-y-0.5">
@@ -4108,10 +4146,46 @@ export const CreateWorkoutSection: React.FC<CreateWorkoutSectionProps> = ({
                 </button>
               </div>
             </div>
+                        </div>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+                </div>
+              );
+            })}
           </div>
-        </motion.div>
-      )}
-    </AnimatePresence>
+        ) : (
+          !isCreatingNewProgram && (
+            <div className="p-6 text-center rounded-xl bg-slate-950/50 border border-dashed border-slate-800">
+              <Dumbbell className="w-8 h-8 text-slate-600 mx-auto mb-2" />
+              <p className="text-xs text-slate-400">
+                Este aluno ainda não possui programas de treino cadastrados.
+              </p>
+              <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setIsGeneratorModalOpen(true)}
+                  className="px-4 py-2 rounded-xl bg-cyan-600/20 hover:bg-cyan-600/30 border border-cyan-500/60 text-cyan-200 font-bold text-xs inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                >
+                  <Sparkles className="w-3.5 h-3.5 text-cyan-400" />
+                  <span>Gerar Periodização Automática</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsCreatingNewProgram(true);
+                    setNewProgName(`Periodização de ${selectedClient?.name || 'Treino'}`);
+                  }}
+                  className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Criar Primeiro Programa</span>
+                </button>
+              </div>
+            </div>
+          )
+        )}
+      </div>
 
       {/* RIGHT-SIDE EXPANDABLE CHANGES DRAWER ("Acompanhar Alterações") */}
       {isChangesDrawerOpen && (
@@ -5357,6 +5431,7 @@ export const CreateWorkoutSection: React.FC<CreateWorkoutSectionProps> = ({
               generatedPrograms.forEach((prog) => onSaveWorkout(prog));
             }
             const firstWeek = generatedPrograms[0];
+            shouldScrollToExpandedRef.current = true;
             setSelectedProgramId(firstWeek.id);
             setExpandedProgramId(firstWeek.id);
             setEditingProgram(JSON.parse(JSON.stringify(firstWeek)));

@@ -10,6 +10,8 @@ import {
   AppUserRole,
   StudentNavSection,
   StudentSessionContext,
+  CompletedWorkoutRecord,
+  AerobicSessionLog,
 } from '@/types';
 import {
   storage,
@@ -58,6 +60,8 @@ export default function Home() {
   const [clients, setClients] = useState<Client[]>(INITIAL_CLIENTS);
   const [workouts, setWorkouts] = useState<WorkoutProgram[]>(INITIAL_WORKOUTS);
   const [calendarEvents, setCalendarEvents] = useState<CalendarEvent[]>(INITIAL_CALENDAR);
+  const [completedWorkouts, setCompletedWorkouts] = useState<CompletedWorkoutRecord[]>([]);
+  const [aerobicLogs, setAerobicLogs] = useState<AerobicSessionLog[]>([]);
 
   // Cross-navigation context
   const [preSelectedClientId, setPreSelectedClientId] = useState<string | undefined>(undefined);
@@ -92,6 +96,8 @@ export default function Home() {
       const loadedClients = storage.getClients();
       const loadedWorkouts = storage.getWorkouts();
       const loadedCalendar = storage.getCalendarEvents();
+      const loadedCompletedWorkouts = storage.getCompletedWorkouts();
+      const loadedAerobicLogs = storage.getAerobicLogs();
       const savedRole = storage.getAppRole();
       const savedStudentId = storage.getActiveStudentId();
       const savedStudentSession = storage.getStudentSession();
@@ -99,6 +105,8 @@ export default function Home() {
       setClients(loadedClients);
       setWorkouts(loadedWorkouts);
       setCalendarEvents(loadedCalendar);
+      setCompletedWorkouts(loadedCompletedWorkouts);
+      setAerobicLogs(loadedAerobicLogs);
 
       if (savedStudentSession) {
         setStudentSession(savedStudentSession);
@@ -143,6 +151,8 @@ export default function Home() {
         setClients([]);
         setWorkouts([]);
         setCalendarEvents([]);
+        setCompletedWorkouts([]);
+        setAerobicLogs([]);
         setActiveWorkoutForExecution(null);
         setIsAuthInitializing(false);
         return;
@@ -214,9 +224,13 @@ export default function Home() {
         const scopedClients = storage.getClients();
         const scopedWorkouts = storage.getWorkouts();
         const scopedCalendar = storage.getCalendarEvents();
+        const scopedCompletedWorkouts = storage.getCompletedWorkouts();
+        const scopedAerobicLogs = storage.getAerobicLogs();
         setClients(scopedClients);
         setWorkouts(scopedWorkouts);
         setCalendarEvents(scopedCalendar);
+        setCompletedWorkouts(scopedCompletedWorkouts);
+        setAerobicLogs(scopedAerobicLogs);
 
         if (!isLockedStudent) {
           const savedStudentId = storage.getActiveStudentId();
@@ -261,6 +275,12 @@ export default function Home() {
             }
             setCalendarEvents(normalized);
           },
+          onCompletedWorkoutsChange: (cloudCompletedWorkouts) => {
+            setCompletedWorkouts(cloudCompletedWorkouts);
+          },
+          onAerobicLogsChange: (cloudAerobicLogs) => {
+            setAerobicLogs(cloudAerobicLogs);
+          },
           onActiveSessionChange: (cloudSession) => {
             if (cloudSession && cloudSession.isStarted) {
               setHasActiveRunningSession(true);
@@ -300,6 +320,8 @@ export default function Home() {
       setClients(storage.getClients());
       setWorkouts(storage.getWorkouts());
       setCalendarEvents(storage.getCalendarEvents());
+      setCompletedWorkouts(storage.getCompletedWorkouts());
+      setAerobicLogs(storage.getAerobicLogs());
     };
     window.addEventListener('ironcoach:data-synced', handleDataSynced);
 
@@ -309,12 +331,20 @@ export default function Home() {
     };
     window.addEventListener('ironcoach:calendar-updated', handleCalendarUpdated);
 
+    // 6. Listener para atualização imediata de treinos finalizados (musculação e aeróbico)
+    const handleCompletionsUpdated = () => {
+      setCompletedWorkouts(storage.getCompletedWorkouts());
+      setAerobicLogs(storage.getAerobicLogs());
+    };
+    window.addEventListener('ironcoach:completions-updated', handleCompletionsUpdated);
+
     return () => {
       clearTimeout(timer);
       unsubAuth();
       cloudSync.unsubscribe();
       window.removeEventListener('ironcoach:data-synced', handleDataSynced);
       window.removeEventListener('ironcoach:calendar-updated', handleCalendarUpdated);
+      window.removeEventListener('ironcoach:completions-updated', handleCompletionsUpdated);
     };
   }, []);
 
@@ -414,6 +444,7 @@ export default function Home() {
     removedAerobicPlanIds.forEach((planId) => cloudSync.removeAerobicPlan(planId));
     const removedAerobicLogIds = storage.deleteAerobicLogsByClient(clientId);
     removedAerobicLogIds.forEach((logId) => cloudSync.removeAerobicLog(logId));
+    setAerobicLogs(storage.getAerobicLogs());
 
     // Cascade clean up client diet plan
     const clientDietPlan = storage.getClientDietPlan(clientId);
@@ -425,6 +456,7 @@ export default function Home() {
     // Cascade clean up completed workouts
     const removedCompletedIds = storage.deleteCompletedWorkoutsByClient(clientId);
     removedCompletedIds.forEach((cwId) => cloudSync.removeCompletedWorkout(cwId));
+    setCompletedWorkouts(storage.getCompletedWorkouts());
 
     // Clear active session if it belongs to the deleted client
     const runningSession = storage.getActiveSession();
@@ -816,6 +848,9 @@ export default function Home() {
         activeStudentId={effectiveStudent?.id}
         onSelectStudentId={isStudentAccountLocked ? undefined : handleSelectStudentId}
         scrollContainerRef={mainScrollRef}
+        completedWorkouts={completedWorkouts}
+        aerobicLogs={aerobicLogs}
+        notificationScopeKey={currentUser?.uid ? `trainer:${currentUser.uid}` : 'local'}
         onLogout={async () => {
           try {
             setIsStudentSettingsModalOpen(false);
@@ -823,6 +858,8 @@ export default function Home() {
             storage.saveStudentSession(null);
             storage.setActiveAccountScope(null);
             setStudentSession(null);
+            setCompletedWorkouts([]);
+            setAerobicLogs([]);
             await logoutUser();
             setCurrentUser(null);
           } catch (e) {

@@ -81,8 +81,8 @@ export const AerobicLogModal: React.FC<AerobicLogModalProps> = ({
     }
 
     const parsedDuration = Number(durationMinutes);
-    if (!parsedDuration || parsedDuration <= 0 || parsedDuration > 720) {
-      setErrorMsg('A duração deve estar entre 1 e 720 minutos.');
+    if (!Number.isFinite(parsedDuration) || parsedDuration < 0.1 || parsedDuration > 720) {
+      setErrorMsg('A duração deve estar entre 0,1 e 720 minutos.');
       return;
     }
 
@@ -147,7 +147,7 @@ export const AerobicLogModal: React.FC<AerobicLogModalProps> = ({
       modality,
       date,
       completedAt: now,
-      durationMinutes: Math.round(parsedDuration * 10) / 10,
+      durationMinutes: Math.max(0.1, Math.round(parsedDuration * 10) / 10),
       ...(parsedDistance !== undefined ? { distanceKm: Math.round(parsedDistance * 100) / 100 } : {}),
       ...(parsedAvgHr !== undefined ? { avgHeartRateBpm: Math.round(parsedAvgHr) } : {}),
       ...(parsedMaxHr !== undefined ? { maxHeartRateBpm: Math.round(parsedMaxHr) } : {}),

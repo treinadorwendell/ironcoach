@@ -513,16 +513,13 @@ export const WeightPickerModal: React.FC<WeightPickerModalProps> = ({
                     type="text"
                     inputMode="decimal"
                     pattern="[0-9]*[.,]?[0-9]*"
+                    aria-label="Carga em kg"
                     placeholder="—"
                     value={weightInput}
                     onChange={(e) => handleDirectInputChange(e.target.value)}
                     className="w-32 sm:w-36 h-14 text-center bg-slate-900/90 border border-slate-800 focus:border-slate-700 rounded-2xl text-3xl sm:text-4xl font-black text-emerald-400 font-mono tabular-nums focus:outline-none  placeholder:text-slate-600"
                   />
-                  <span className="ml-1.5 text-sm font-black text-slate-400 uppercase">kg</span>
                 </div>
-                <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mt-1.5">
-                  Toque no número para digitar ou use os botões
-                </span>
               </div>
 
               <button

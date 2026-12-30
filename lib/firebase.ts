@@ -522,6 +522,7 @@ export interface CloudSyncCallbacks {
   onWorkoutsChange?: (workouts: WorkoutProgram[]) => void;
   onCalendarChange?: (events: CalendarEvent[]) => void;
   onCompletedWorkoutsChange?: (records: CompletedWorkoutRecord[]) => void;
+  onAerobicLogsChange?: (logs: AerobicSessionLog[]) => void;
   onActiveSessionChange?: (session: ActiveWorkoutSession | null) => void;
   onExerciseDbChange?: (exercises: DatabaseExercise[]) => void;
   onExerciseSnapshotsChange?: (snapshots: ExerciseFinishedSnapshot[]) => void;
@@ -542,6 +543,7 @@ class FirestoreSyncService {
   private activeSessionDebounceTimer: ReturnType<typeof setTimeout> | null = null;
   private lastWrittenPayloadHashes: Map<string, string> = new Map();
   private seededUserIds: Set<string> = new Set();
+  private hasReceivedClientsFromCloud: Set<string> = new Set();
   private syncedTrainerProfileUserIds: Set<string> = new Set();
 
   constructor() {
@@ -666,6 +668,7 @@ class FirestoreSyncService {
           clientsRef,
           (snapshot) => {
             if (!snapshot.empty) {
+              this.hasReceivedClientsFromCloud.add(userId);
               const list: Client[] = [];
               snapshot.forEach((docSnap) => {
                 const data = docSnap.data() as Client;
@@ -673,6 +676,9 @@ class FirestoreSyncService {
                 list.push(data);
               });
               const merged = storage.mergeClients(list);
+              callbacks.onClientsChange?.(merged);
+            } else if (!snapshot.metadata.fromCache && this.hasReceivedClientsFromCloud.has(userId)) {
+              const merged = storage.mergeClients([]);
               callbacks.onClientsChange?.(merged);
             } else if (
               !snapshot.metadata.fromCache &&
@@ -824,12 +830,12 @@ class FirestoreSyncService {
             const list: DatabaseExercise[] = [];
             snapshot.forEach((docSnap) => {
               const data = docSnap.data() as DatabaseExercise;
-              if (data && data.isCustom) {
+              if (data && (data.isCustom || data.isModified)) {
                 list.push(data);
               }
             });
-            storage.saveExerciseDatabase(list);
-            callbacks.onExerciseDbChange?.(storage.getExerciseDatabase());
+            const mergedExercises = storage.mergeCloudExercises(list);
+            callbacks.onExerciseDbChange?.(mergedExercises);
           }
         },
         (error) => {
@@ -965,7 +971,8 @@ class FirestoreSyncService {
             this.recordPayloadHash(`users/${userId}/aerobicLogs/${data.id}`, data);
             logs.push(data);
           });
-          storage.mergeAerobicLogs(logs);
+          const mergedLogs = storage.mergeAerobicLogs(logs);
+          callbacks.onAerobicLogsChange?.(mergedLogs);
           if (typeof window !== 'undefined') {
             window.dispatchEvent(new Event('ironcoach:data-synced'));
           }
@@ -1063,7 +1070,9 @@ class FirestoreSyncService {
       const localWorkouts = storage.getWorkouts();
       const localCalendar = storage.getCalendarEvents();
       const localCompleted = storage.getCompletedWorkouts();
-      const localExercises = storage.getExerciseDatabase().filter((ex) => ex.isCustom);
+      const localExercises = storage
+        .getExerciseDatabase()
+        .filter((ex) => ex.isCustom || ex.isModified);
       const localDietPlans = storage.getDietPlans();
       const localAssessments = storage.getPhysicalAssessments();
       const localAerobicPlans = storage.getAerobicPlans();
@@ -1194,7 +1203,6 @@ class FirestoreSyncService {
         });
         await batch.commit();
       }
-      console.log('Local data successfully seeded to Firestore cloud');
     } catch (error) {
       handleFirestoreError(error, OperationType.WRITE, `users/${userId}/seed`);
     }
@@ -2436,11 +2444,15 @@ class FirestoreSyncService {
         const clientsRef = collection(db, 'users', targetUid, 'clients');
         const clientsSnap = await getDocs(clientsRef);
         if (!clientsSnap.empty) {
+          this.hasReceivedClientsFromCloud.add(targetUid);
           const clientsList: Client[] = [];
           clientsSnap.forEach((docSnap) => {
             clientsList.push(docSnap.data() as Client);
           });
           const mergedClients = storage.mergeClients(clientsList);
+          this.currentCallbacks?.onClientsChange?.(mergedClients);
+        } else if (this.hasReceivedClientsFromCloud.has(targetUid)) {
+          const mergedClients = storage.mergeClients([]);
           this.currentCallbacks?.onClientsChange?.(mergedClients);
         }
       }
@@ -2508,12 +2520,12 @@ class FirestoreSyncService {
         const exercisesList: DatabaseExercise[] = [];
         exercisesSnap.forEach((docSnap) => {
           const data = docSnap.data() as DatabaseExercise;
-          if (data && data.isCustom) {
+          if (data && (data.isCustom || data.isModified)) {
             exercisesList.push(data);
           }
         });
-        storage.saveExerciseDatabase(exercisesList);
-        this.currentCallbacks?.onExerciseDbChange?.(storage.getExerciseDatabase());
+        const mergedExercises = storage.mergeCloudExercises(exercisesList);
+        this.currentCallbacks?.onExerciseDbChange?.(mergedExercises);
       }
 
       // 8. Forçar busca e mesclagem de planos alimentares (dietPlans)
@@ -2570,7 +2582,8 @@ class FirestoreSyncService {
         this.recordPayloadHash(`users/${targetUid}/aerobicLogs/${data.id}`, data);
         aerobicLogsList.push(data);
       });
-      storage.mergeAerobicLogs(aerobicLogsList);
+      const mergedAerobicLogs = storage.mergeAerobicLogs(aerobicLogsList);
+      this.currentCallbacks?.onAerobicLogsChange?.(mergedAerobicLogs);
 
       // 10. Forçar busca da biblioteca nutricional (settings/nutritionLibrary)
       const nutLibRef = doc(db, 'users', targetUid, 'settings', 'nutritionLibrary');

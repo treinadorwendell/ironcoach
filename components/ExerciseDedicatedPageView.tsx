@@ -898,57 +898,35 @@ export const ExerciseDedicatedPageView: React.FC<ExerciseDedicatedPageViewProps>
         </div>
 
         <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 sm:gap-3 w-full sm:w-auto">
-          <button
-            type="button"
-            onClick={onBackToList}
-            className="flex-1 sm:flex-none h-10 sm:h-11 lg:h-12 px-4 sm:px-5 rounded-2xl bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold text-xs sm:text-sm border border-slate-700 active:scale-95 transition flex items-center justify-center cursor-pointer whitespace-nowrap shrink-0"
-          >
-            Lista de Exercícios
-          </button>
-
           {!isSessionStarted ? (
-            <>
-              {!isLast && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    onSelectExercise(session.exercises[focusedExerciseIndex + 1].exerciseId)
-                  }
-                  className="flex-1 sm:flex-none h-10 sm:h-11 lg:h-12 px-4 sm:px-5 rounded-2xl bg-slate-800 hover:bg-slate-700 text-cyan-300 font-bold text-xs sm:text-sm border border-slate-800 active:scale-95 transition flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
-                >
-                  <span>Próximo Exercício</span>
-                  <ChevronRight className="w-4 h-4" />
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={onStartWorkout}
-                className="flex-1 sm:flex-none h-10 sm:h-11 lg:h-12 px-5 sm:px-6 rounded-2xl bg-emerald-500 hover:bg-emerald-400 active:scale-95 text-slate-950 font-black text-xs sm:text-sm   transition flex items-center justify-center gap-2 cursor-pointer touch-manipulation whitespace-nowrap shrink-0"
-              >
-                <Play className="w-4 h-4 fill-slate-950" />
-                <span>Iniciar Treino</span>
-              </button>
-            </>
+            <button
+              type="button"
+              onClick={onStartWorkout}
+              className="w-full sm:w-auto min-h-[54px] sm:min-h-0 sm:h-11 lg:h-12 px-6 py-3.5 sm:py-0 rounded-2xl bg-emerald-500 hover:bg-emerald-400 active:scale-[0.98] text-slate-950 font-black text-[15px] sm:text-sm transition flex items-center justify-center gap-2.5 sm:gap-2 cursor-pointer touch-manipulation whitespace-nowrap shrink-0"
+            >
+              <Play className="w-5 h-5 sm:w-4 sm:h-4 fill-slate-950 shrink-0" />
+              <span>Iniciar Treino</span>
+            </button>
           ) : areAllExercisesCompleted ? (
             <button
               type="button"
               onClick={() => {
                 onFinishWorkout(focusedExerciseIndex);
               }}
-              className="flex-1 sm:flex-none h-10 sm:h-11 lg:h-12 px-5 sm:px-6 rounded-2xl bg-emerald-500 hover:bg-emerald-400 active:scale-95 text-slate-950 font-black text-xs sm:text-sm   transition flex items-center justify-center gap-2 cursor-pointer touch-manipulation whitespace-nowrap shrink-0 animate-in fade-in zoom-in-95 duration-200"
+              className="w-full sm:w-auto min-h-[54px] sm:min-h-0 sm:h-11 lg:h-12 px-6 py-3.5 sm:py-0 rounded-2xl bg-emerald-500 hover:bg-emerald-400 active:scale-[0.98] text-slate-950 font-black text-[15px] sm:text-sm transition flex items-center justify-center gap-2.5 sm:gap-2 cursor-pointer touch-manipulation whitespace-nowrap shrink-0 animate-in fade-in zoom-in-95 duration-200"
             >
-              <CheckCircle2 className="w-4 h-4 stroke-[3]" />
+              <CheckCircle2 className="w-5 h-5 sm:w-4 sm:h-4 stroke-[3] shrink-0" />
               <span>Concluir e Finalizar</span>
             </button>
           ) : (
             <button
               type="button"
               onClick={() => onFinishAndAdvance(focusedExerciseIndex)}
-              className="flex-1 sm:flex-none h-10 sm:h-11 lg:h-12 px-5 sm:px-6 rounded-2xl bg-emerald-500 hover:bg-emerald-400 active:scale-95 text-slate-950 font-black text-xs sm:text-sm   transition flex items-center justify-center gap-2 cursor-pointer touch-manipulation whitespace-nowrap shrink-0"
+              className="w-full sm:w-auto min-h-[54px] sm:min-h-0 sm:h-11 lg:h-12 px-6 py-3.5 sm:py-0 rounded-2xl bg-emerald-500 hover:bg-emerald-400 active:scale-[0.98] text-slate-950 font-black text-[15px] sm:text-sm transition flex items-center justify-center gap-2.5 sm:gap-2 cursor-pointer touch-manipulation whitespace-nowrap shrink-0"
             >
-              <Check className="w-4 h-4 stroke-[3]" />
+              <Check className="w-5 h-5 sm:w-4 sm:h-4 stroke-[3] shrink-0" />
               <span>Concluir e Avançar</span>
-              <ChevronRight className="w-4 h-4 stroke-[3]" />
+              <ChevronRight className="w-5 h-5 sm:w-4 sm:h-4 stroke-[3] shrink-0" />
             </button>
           )}
         </div>
